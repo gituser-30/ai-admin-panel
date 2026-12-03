@@ -1,0 +1,10 @@
+node_modules/
+.env
+dist/
+server/storage/
+.npm-cache/
+.npm-logs/
+.playwright-browsers/
+.tmp/
+.vitest-cache/
+*.log

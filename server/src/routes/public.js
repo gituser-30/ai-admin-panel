@@ -1,0 +1,146 @@
+import { Router } from 'express';
+import { Site } from '../models/Site.js';
+import { Page } from '../models/Page.js';
+import { Redirect } from '../models/Redirect.js';
+import { FormDef } from '../models/FormDef.js';
+import { FormSubmission } from '../models/FormSubmission.js';
+import { CollectionItem } from '../models/CollectionItem.js';
+import { asyncHandler, AppError } from '../middleware/error.js';
+import { publicFormLimiter } from '../middleware/rateLimit.js';
+import { renderFullPage } from '../services/renderer/renderPage.js';
+import { generateRobotsTxt, generateSitemapXml } from '../services/renderer/sitemap.js';
+import { env } from '../config/env.js';
+
+export const publicApiRouter = Router();
+export const publicSiteRouter = Router();
+
+// Public form submission
+publicApiRouter.post(
+  '/forms/:id/submit',
+  publicFormLimiter,
+  asyncHandler(async (req, res) => {
+    const form = await FormDef.findById(req.params.id);
+    if (!form) {
+      throw new AppError('Form not found', 404, 'FORM_NOT_FOUND');
+    }
+
+    // Honeypot check
+    if (form.honeypot && req.body._hp_field) {
+      return res.json({ ok: true, message: form.successMessage });
+    }
+
+    const cleanData = { ...req.body };
+    delete cleanData._hp_field;
+
+    await FormSubmission.create({
+      formId: form._id,
+      siteId: form.siteId,
+      data: cleanData,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
+
+    if (req.headers.accept?.includes('application/json')) {
+      return res.json({ ok: true, message: form.successMessage });
+    }
+
+    if (form.redirectUrl) {
+      return res.redirect(form.redirectUrl);
+    }
+
+    res.send(`<!doctype html><html><body style="font-family:sans-serif;padding:40px;text-align:center;"><h2>${form.successMessage}</h2><p><a href="javascript:history.back()">Go back</a></p></body></html>`);
+  })
+);
+
+// Public site search
+publicApiRouter.get(
+  '/search',
+  asyncHandler(async (req, res) => {
+    const { siteId, q = '' } = req.query;
+    if (!siteId || !q.trim()) {
+      return res.json({ results: [] });
+    }
+
+    const regex = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const [pages, items] = await Promise.all([
+      Page.find({ siteId, status: 'published', deletedAt: null, title: regex }).select('title path').limit(15).lean(),
+      CollectionItem.find({ siteId, status: 'published', deletedAt: null, 'data.title': regex }).select('slug data.title').limit(15).lean()
+    ]);
+
+    res.json({
+      results: [
+        ...pages.map((p) => ({ type: 'page', title: p.title, url: p.path })),
+        ...items.map((i) => ({ type: 'item', title: i.data?.title || i.slug, url: `/items/${i.slug}` }))
+      ]
+    });
+  })
+);
+
+// Serve cloned site under /sites/:domain/*
+publicSiteRouter.get(
+  '/:domain/sitemap.xml',
+  asyncHandler(async (req, res) => {
+    const site = await Site.findOne({ domain: req.params.domain.toLowerCase() }).lean();
+    if (!site) return res.status(404).send('Site not found');
+    const xml = await generateSitemapXml(site, `${env.PUBLIC_BASE_URL}/sites/${site.domain}`);
+    res.type('application/xml').send(xml);
+  })
+);
+
+publicSiteRouter.get(
+  '/:domain/robots.txt',
+  asyncHandler(async (req, res) => {
+    const site = await Site.findOne({ domain: req.params.domain.toLowerCase() }).lean();
+    if (!site) return res.status(404).send('Site not found');
+    res.type('text/plain').send(generateRobotsTxt(`${env.PUBLIC_BASE_URL}/sites/${site.domain}`));
+  })
+);
+
+publicSiteRouter.get(
+  '/:domain*',
+  asyncHandler(async (req, res) => {
+    const domain = req.params.domain.toLowerCase();
+    const site = await Site.findOne({ domain }).lean();
+    if (!site) {
+      return res.status(404).send('Website not found');
+    }
+
+    if (site.settings?.maintenanceMode && !req.query.preview) {
+      return res.status(503).send('<h1>We will be back shortly</h1><p>This website is undergoing brief maintenance.</p>');
+    }
+
+    let reqPath = req.params[0] || '/';
+    if (reqPath.length > 1 && reqPath.endsWith('/')) {
+      reqPath = reqPath.slice(0, -1);
+    }
+
+    // Check redirects
+    const redirect = await Redirect.findOne({ siteId: site._id, fromPath: reqPath }).lean();
+    if (redirect) {
+      return res.redirect(redirect.statusCode || 301, `/sites/${domain}${redirect.toPath}`);
+    }
+
+    const isPreview = Boolean(req.query.preview && req.query.preview === site.previewToken);
+    const editOverlay = req.query.editOverlay === '1' && isPreview;
+
+    const statusFilter = isPreview ? { $in: ['draft', 'published'] } : 'published';
+    let page = await Page.findOne({
+      siteId: site._id,
+      path: reqPath,
+      status: statusFilter,
+      deletedAt: null
+    }).lean();
+
+    if (!page) {
+      const notFoundPage = await Page.findOne({ siteId: site._id, is404: true, deletedAt: null }).lean();
+      if (notFoundPage) {
+        const html = await renderFullPage({ site, page: notFoundPage, isPreview, editOverlay });
+        return res.status(404).send(html);
+      }
+      return res.status(404).send('<h1>Page not found</h1>');
+    }
+
+    const html = await renderFullPage({ site, page, isPreview, editOverlay });
+    res.type('text/html').send(html);
+  })
+);
