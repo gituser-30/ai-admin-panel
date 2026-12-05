@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const mediaSchema = new mongoose.Schema(
   {
     siteId: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, index: true },
+    departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', default: null, index: true },
     filename: { type: String, required: true },
     originalFilename: { type: String, default: '' },
     url: { type: String, required: true },

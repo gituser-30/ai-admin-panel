@@ -5,6 +5,17 @@ import { FormSubmission } from '../models/FormSubmission.js';
 import { CloneJob } from '../models/CloneJob.js';
 import { AppError } from '../middleware/error.js';
 import { logAudit } from '../utils/audit.js';
+import { hasPermission, PERMISSIONS } from '../config/permissions.js';
+
+const ALLOWED_SETTINGS_KEYS = [
+  'logoMediaId',
+  'faviconMediaId',
+  'analyticsId',
+  'customHeadHtml',
+  'cookieBannerText',
+  'maintenanceMode',
+  'thirdPartyScripts'
+];
 
 export async function listSites(req, res) {
   const filter =
@@ -95,11 +106,17 @@ export async function updateSite(req, res) {
   if (name) site.name = name;
   if (domain) site.domain = domain.toLowerCase().trim();
   if (settings) {
-    // Only superadmin can edit customHeadHtml
-    if (settings.customHeadHtml !== undefined && req.user.role !== 'superadmin') {
+    // Only superadmin (or users with SITES_SETTINGS_HEAD) can edit customHeadHtml
+    if (settings.customHeadHtml !== undefined && !hasPermission(req.user, PERMISSIONS.SITES_SETTINGS_HEAD)) {
       throw new AppError('Only superadmins can edit custom head code', 403, 'FORBIDDEN');
     }
-    site.settings = { ...site.settings.toObject(), ...settings };
+    const sanitizedSettings = {};
+    for (const key of ALLOWED_SETTINGS_KEYS) {
+      if (settings[key] !== undefined) {
+        sanitizedSettings[key] = settings[key];
+      }
+    }
+    site.settings = { ...site.settings.toObject(), ...sanitizedSettings };
   }
 
   await site.save();

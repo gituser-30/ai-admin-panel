@@ -15,18 +15,26 @@ import {
   Trash2,
   Plus,
   Undo2,
-  Palette
+  Palette,
+  Send
 } from 'lucide-react';
 import { api } from '../api/client';
-import { useSiteStore } from '../store/authStore';
+import { useAuthStore, useSiteStore } from '../store/authStore';
 import { FieldRenderer } from '../components/editor/FieldRenderer';
 import { useToastStore } from '../components/ui/Toast';
+import { hasPermission } from '../utils/permissions';
 
 export function PageEditor() {
   const { pageId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
   const addToast = useToastStore((s) => s.addToast);
+
+  const canEditTheme = hasPermission(user, 'theme:update');
+  const canEditBlocks = hasPermission(user, 'blocks:update');
+  const canPublish = hasPermission(user, 'pages:publish');
+  const canSubmitReview = hasPermission(user, 'pages:submit_review');
 
   const [page, setPage] = useState(null);
   const [allPages, setAllPages] = useState([]);
@@ -249,37 +257,56 @@ export function PageEditor() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => navigate('/theme')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50"
-            title="Customize site colors and fonts"
-          >
-            <Palette className="w-4 h-4" />
-            Design
-          </button>
-          <button
-            onClick={handleUndo}
-            disabled={undoStack.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-sm text-slate-700 disabled:opacity-40 hover:bg-slate-50"
-          >
-            <Undo2 className="w-4 h-4" />
-            Undo
-          </button>
-          <button
-            onClick={() => saveSelectedBlock(selectedBlock)}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Saving...' : dirty ? 'Save Draft *' : 'Saved'}
-          </button>
-          <button
-            onClick={handlePublish}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
-          >
-            <Globe className="w-4 h-4" />
-            Publish
-          </button>
+          {canEditTheme && (
+            <button
+              onClick={() => navigate('/theme')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50"
+              title="Customize site colors and fonts"
+            >
+              <Palette className="w-4 h-4" />
+              Design
+            </button>
+          )}
+          {canEditBlocks && (
+            <>
+              <button
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-sm text-slate-700 disabled:opacity-40 hover:bg-slate-50"
+              >
+                <Undo2 className="w-4 h-4" />
+                Undo
+              </button>
+              <button
+                onClick={() => saveSelectedBlock(selectedBlock)}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50"
+              >
+                <Save className="w-4 h-4" />
+                {saving ? 'Saving...' : dirty ? 'Save Draft *' : 'Saved'}
+              </button>
+            </>
+          )}
+          {canPublish ? (
+            <button
+              onClick={handlePublish}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+            >
+              <Globe className="w-4 h-4" />
+              Publish
+            </button>
+          ) : canSubmitReview ? (
+            <button
+              onClick={async () => {
+                await api.post(`/pages/${pageId}/submit-review`, {});
+                addToast('Submitted for review!', 'success');
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+            >
+              <Send className="w-4 h-4" />
+              Submit for Review
+            </button>
+          ) : null}
         </div>
       </header>
 

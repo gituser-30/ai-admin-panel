@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { AppError } from './error.js';
+import { getUserAuthContext } from '../config/permissions.js';
 
 export async function authenticate(req, _res, next) {
   try {
@@ -21,6 +22,8 @@ export async function authenticate(req, _res, next) {
     }
 
     req.user = user;
+    req.authContext = getUserAuthContext(user);
+    req.permissions = req.authContext.permissions;
     next();
   } catch (err) {
     if (err instanceof AppError) return next(err);

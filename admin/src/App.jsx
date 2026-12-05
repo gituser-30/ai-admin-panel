@@ -17,6 +17,7 @@ import { History } from './pages/History';
 import { Users } from './pages/Users';
 import { Settings } from './pages/Settings';
 import { Trash } from './pages/Trash';
+import { Approvals } from './pages/Approvals';
 import { ToastContainer } from './components/ui/Toast';
 
 function ProtectedRoute({ children }) {
@@ -63,6 +64,7 @@ export function App() {
           <Route index element={<Dashboard />} />
           <Route path="clone" element={<CloneWizard />} />
           <Route path="pages" element={<PagesList />} />
+          <Route path="approvals" element={<Approvals />} />
           <Route path="collections" element={<Collections />} />
           <Route path="media" element={<MediaLibrary />} />
           <Route path="menus" element={<Menus />} />

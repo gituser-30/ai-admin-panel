@@ -5,6 +5,35 @@ import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { AppError } from '../middleware/error.js';
 import { logAudit } from '../utils/audit.js';
+import { getUserAuthContext } from '../config/permissions.js';
+
+function formatAuthUser(user, { includeFullDoc = false } = {}) {
+  const authContext = getUserAuthContext(user);
+  const base = includeFullDoc
+    ? (() => {
+        const obj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+        delete obj.passwordHash;
+        delete obj.resetTokenHash;
+        return obj;
+      })()
+    : {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        siteIds: user.siteIds
+      };
+
+  return {
+    ...base,
+    departmentIds: user.departmentIds || [],
+    primaryDepartmentId: user.primaryDepartmentId || null,
+    permissionOverrides: authContext.permissionOverrides,
+    permissions: authContext.permissions,
+    roleScope: authContext.scope,
+    isLegacyRole: authContext.isLegacyRole
+  };
+}
 
 function signAccessToken(user) {
   return jwt.sign(
@@ -76,13 +105,7 @@ export async function login(req, res) {
   await logAudit({ userId: user._id, action: 'auth.login', ip: req.ip });
 
   res.json({
-    user: {
-      _id: user._id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      siteIds: user.siteIds
-    },
+    user: formatAuthUser(user),
     accessToken
   });
 }
@@ -119,7 +142,7 @@ export async function logout(_req, res) {
 }
 
 export async function me(req, res) {
-  res.json({ user: req.user });
+  res.json({ user: formatAuthUser(req.user, { includeFullDoc: true }) });
 }
 
 export async function forgotPassword(req, res) {

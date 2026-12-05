@@ -1,9 +1,15 @@
 import { Link } from 'react-router-dom';
-import { Wand2, FileText, MessageSquare, Sparkles, Plus, Edit3, ExternalLink } from 'lucide-react';
-import { useSiteStore } from '../store/authStore';
+import { Wand2, FileText, MessageSquare, Sparkles, Plus, Edit3, ExternalLink, CheckSquare } from 'lucide-react';
+import { useAuthStore, useSiteStore } from '../store/authStore';
+import { hasPermission } from '../utils/permissions';
 
 export function Dashboard() {
+  const { user } = useAuthStore();
   const { sites, currentSite } = useSiteStore();
+  const canClone = hasPermission(user, 'clone:start');
+  const canReadPages = hasPermission(user, 'pages:read');
+  const canCreatePages = hasPermission(user, 'pages:create');
+  const canApprovePages = hasPermission(user, 'pages:approve');
 
   if (!sites.length) {
     return (
@@ -13,15 +19,19 @@ export function Dashboard() {
         </div>
         <h1 className="text-2xl font-bold text-slate-900 mb-2">Welcome to SiteClone Studio</h1>
         <p className="text-slate-600 mb-6">
-          Paste any website link you own or have permission to copy. We will recreate it faithfully and let you edit every text, picture, and button without touching any code.
+          {canClone
+            ? 'Paste any website link you own or have permission to copy. We will recreate it faithfully and let you edit every text, picture, and button without touching any code.'
+            : 'No website is assigned to your account yet. Please contact your administrator.'}
         </p>
-        <Link
-          to="/clone"
-          className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold px-6 py-3.5 rounded-xl transition-colors"
-        >
-          <Wand2 className="w-5 h-5" />
-          Clone Your First Website
-        </Link>
+        {canClone && (
+          <Link
+            to="/clone"
+            className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold px-6 py-3.5 rounded-xl transition-colors"
+          >
+            <Wand2 className="w-5 h-5" />
+            Clone Your First Website
+          </Link>
+        )}
       </div>
     );
   }
@@ -37,20 +47,33 @@ export function Dashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <Link
-            to="/pages"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50"
-          >
-            <Edit3 className="w-4 h-4" />
-            Edit Homepage
-          </Link>
-          <Link
-            to="/pages"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold"
-          >
-            <Plus className="w-4 h-4" />
-            Add New Page
-          </Link>
+          {canReadPages && (
+            <Link
+              to="/pages"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50"
+            >
+              <Edit3 className="w-4 h-4" />
+              View Pages
+            </Link>
+          )}
+          {canCreatePages && (
+            <Link
+              to="/pages"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              Add New Page
+            </Link>
+          )}
+          {canApprovePages && (
+            <Link
+              to="/approvals"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-medium hover:bg-amber-100"
+            >
+              <CheckSquare className="w-4 h-4" />
+              Review Approvals
+            </Link>
+          )}
           {currentSite && (
             <a
               href={`/sites/${currentSite.domain}/`}

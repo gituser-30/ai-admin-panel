@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { asyncHandler, AppError } from '../middleware/error.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/permissions.js';
+import { PERMISSIONS } from '../config/permissions.js';
 import { llm } from '../services/ai/groq.js';
 import { buildImproveTextPrompt, buildSeoSuggestPrompt } from '../services/ai/prompts/suggestImprovements.js';
 
@@ -11,6 +13,7 @@ router.use(authenticate);
 
 router.post(
   '/improve-text',
+  requirePermission(PERMISSIONS.AI_USE),
   validate({
     body: z.object({
       text: z.string().min(1),
@@ -32,6 +35,7 @@ router.post(
 
 router.post(
   '/seo',
+  requirePermission(PERMISSIONS.AI_USE),
   validate({
     body: z.object({
       pageTitle: z.string().min(1),

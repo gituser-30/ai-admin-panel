@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const formDefSchema = new mongoose.Schema(
   {
     siteId: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, index: true },
+    departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', default: null, index: true },
     name: { type: String, required: true, trim: true },
     fields: [
       {

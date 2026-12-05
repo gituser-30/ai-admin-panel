@@ -8,6 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed": "node src/utils/seed.js",
+    "seed:departments": "node src/utils/seedDepartments.js",
     "install-browsers": "node scripts/install-browsers.js",
     "test": "vitest run"
   },

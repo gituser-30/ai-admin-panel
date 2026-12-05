@@ -5,6 +5,13 @@ import { Block } from '../models/Block.js';
 import { Site } from '../models/Site.js';
 import { asyncHandler, AppError } from '../middleware/error.js';
 import { authenticate } from '../middleware/auth.js';
+import {
+  assertDepartmentAccess,
+  assertSiteAccess,
+  getUserDepartmentScope,
+  requirePermission
+} from '../middleware/permissions.js';
+import { PERMISSIONS } from '../config/permissions.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 
 const router = Router();
@@ -12,10 +19,17 @@ router.use(authenticate);
 
 router.get(
   '/versions',
+  requirePermission(PERMISSIONS.VERSIONS_READ),
   asyncHandler(async (req, res) => {
     const { siteId, entityType, entityId } = req.query;
     const filter = {};
-    if (siteId) filter.siteId = siteId;
+    if (siteId) {
+      assertSiteAccess(req.user, siteId);
+      filter.siteId = siteId;
+    } else if (req.user.role !== 'superadmin') {
+      filter.siteId = { $in: req.user.siteIds || [] };
+    }
+
     if (entityType) filter.entityType = entityType;
     if (entityId) filter.entityId = entityId;
 
@@ -30,14 +44,15 @@ router.get(
 
 router.post(
   '/versions/:id/restore',
+  requirePermission(PERMISSIONS.VERSIONS_RESTORE),
   asyncHandler(async (req, res) => {
     const ver = await Version.findById(req.params.id).lean();
     if (!ver) throw new AppError('Version not found', 404, 'VERSION_NOT_FOUND');
 
-    if (ver.entityType === 'block') {
-      const { _id, ...rest } = ver.snapshot;
-      await Block.findByIdAndUpdate(ver.entityId, rest);
-    } else if (ver.entityType === 'page' && ver.snapshot?.page) {
+    assertSiteAccess(req.user, ver.siteId);
+
+    if (ver.entityType === 'page' && ver.snapshot?.page) {
+      assertDepartmentAccess(req.user, ver.snapshot.page.departmentId);
       const { _id, ...rest } = ver.snapshot.page;
       await Page.findByIdAndUpdate(ver.entityId, rest);
       if (Array.isArray(ver.snapshot.blocks)) {
@@ -45,7 +60,23 @@ router.post(
           await Block.findByIdAndUpdate(b._id, { content: b.content, hidden: b.hidden });
         }
       }
+    } else if (ver.entityType === 'block') {
+      if (getUserDepartmentScope(req.user) !== null) {
+        const hasDeptPage = await Page.exists({
+          siteId: ver.siteId,
+          blockIds: ver.entityId,
+          departmentId: { $in: getUserDepartmentScope(req.user) }
+        });
+        if (!hasDeptPage) {
+          throw new AppError('You do not have access to this department section', 403, 'FORBIDDEN');
+        }
+      }
+      const { _id, ...rest } = ver.snapshot;
+      await Block.findByIdAndUpdate(ver.entityId, rest);
     } else if (ver.entityType === 'site-snapshot' && ver.snapshot?.theme) {
+      if (getUserDepartmentScope(req.user) !== null) {
+        throw new AppError('Department-scoped users cannot restore site-wide snapshots', 403, 'FORBIDDEN');
+      }
       await Site.findByIdAndUpdate(ver.siteId, { theme: ver.snapshot.theme });
     }
 

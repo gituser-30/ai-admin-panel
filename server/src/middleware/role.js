@@ -23,7 +23,7 @@ export function requireSiteAccess(siteIdParam = 'id') {
     const siteId = req.params[siteIdParam] || req.body?.siteId || req.query?.siteId;
     if (!siteId) return next();
 
-    const hasAccess = req.user.siteIds.some((id) => id.toString() === siteId.toString());
+    const hasAccess = (req.user.siteIds || []).some((id) => id.toString() === siteId.toString());
     if (!hasAccess) {
       return next(new AppError('You do not have access to this website', 403, 'FORBIDDEN'));
     }

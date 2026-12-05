@@ -25,6 +25,8 @@ import themeRoutes from './routes/theme.js';
 import versionsRoutes from './routes/versions.js';
 import aiRoutes from './routes/ai.js';
 import usersRoutes from './routes/users.js';
+import departmentsRoutes from './routes/departments.js';
+import approvalsRoutes from './routes/approvals.js';
 import { publicApiRouter, publicSiteRouter } from './routes/public.js';
 
 export function getAllowedOrigins() {
@@ -108,6 +110,8 @@ export function createApp() {
   app.use('/api', versionsRoutes);
   app.use('/api/ai', aiRoutes);
   app.use('/api/users', usersRoutes);
+  app.use('/api/departments', departmentsRoutes);
+  app.use('/api', approvalsRoutes);
 
   // Public site renderer under /sites/:domain/*
   app.use('/sites', publicSiteRouter);

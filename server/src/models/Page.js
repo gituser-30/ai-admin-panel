@@ -3,11 +3,23 @@ import mongoose from 'mongoose';
 const pageSchema = new mongoose.Schema(
   {
     siteId: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, index: true },
+    departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', default: null, index: true },
     title: { type: String, required: true, trim: true },
     slug: { type: String, required: true, trim: true },
     path: { type: String, required: true, trim: true },
     originalUrl: { type: String, default: '' },
     status: { type: String, enum: ['draft', 'published'], default: 'draft' },
+    approvalStatus: {
+      type: String,
+      enum: ['none', 'pending_review', 'approved', 'rejected'],
+      default: 'none',
+      index: true
+    },
+    submittedForReviewBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    submittedForReviewAt: { type: Date, default: null },
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedAt: { type: Date, default: null },
+    reviewNote: { type: String, default: '' },
     seo: {
       metaTitle: { type: String, default: '' },
       metaDescription: { type: String, default: '' },

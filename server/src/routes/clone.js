@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/error.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
-import { requireRole } from '../middleware/role.js';
+import { requireSiteAccess } from '../middleware/role.js';
+import { requirePermission } from '../middleware/permissions.js';
+import { PERMISSIONS } from '../config/permissions.js';
 import * as cloneController from '../controllers/cloneController.js';
 
 const router = Router();
@@ -12,7 +14,7 @@ router.use(authenticate);
 
 router.post(
   '/',
-  requireRole('superadmin', 'admin'),
+  requirePermission(PERMISSIONS.CLONE_START),
   validate({
     body: z.object({
       url: z.string().url(),
@@ -33,9 +35,9 @@ router.post(
   asyncHandler(cloneController.startClone)
 );
 
-router.get('/:jobId', asyncHandler(cloneController.getCloneJob));
-router.get('/:jobId/report', asyncHandler(cloneController.getCloneReport));
-router.post('/:jobId/cancel', requireRole('superadmin', 'admin'), asyncHandler(cloneController.cancelCloneJob));
-router.post('/:siteId/resync', requireRole('superadmin', 'admin'), asyncHandler(cloneController.resyncSite));
+router.get('/:jobId', requirePermission(PERMISSIONS.CLONE_READ), asyncHandler(cloneController.getCloneJob));
+router.get('/:jobId/report', requirePermission(PERMISSIONS.CLONE_READ), asyncHandler(cloneController.getCloneReport));
+router.post('/:jobId/cancel', requirePermission(PERMISSIONS.CLONE_CANCEL), asyncHandler(cloneController.cancelCloneJob));
+router.post('/:siteId/resync', requirePermission(PERMISSIONS.CLONE_RESYNC), requireSiteAccess('siteId'), asyncHandler(cloneController.resyncSite));
 
 export default router;

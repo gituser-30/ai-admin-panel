@@ -3,18 +3,20 @@ import { z } from 'zod';
 import { asyncHandler } from '../middleware/error.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
-import { requireRole, requireSiteAccess } from '../middleware/role.js';
+import { requireSiteAccess } from '../middleware/role.js';
+import { requirePermission } from '../middleware/permissions.js';
+import { PERMISSIONS } from '../config/permissions.js';
 import * as sitesController from '../controllers/sitesController.js';
 
 const router = Router();
 
 router.use(authenticate);
 
-router.get('/', asyncHandler(sitesController.listSites));
+router.get('/', requirePermission(PERMISSIONS.SITES_READ), asyncHandler(sitesController.listSites));
 
 router.post(
   '/',
-  requireRole('superadmin', 'admin'),
+  requirePermission(PERMISSIONS.SITES_CREATE),
   validate({
     body: z.object({
       name: z.string().min(1).max(120),
@@ -25,11 +27,16 @@ router.post(
   asyncHandler(sitesController.createSite)
 );
 
-router.get('/:id', requireSiteAccess('id'), asyncHandler(sitesController.getSite));
+router.get(
+  '/:id',
+  requirePermission(PERMISSIONS.SITES_READ),
+  requireSiteAccess('id'),
+  asyncHandler(sitesController.getSite)
+);
 
 router.patch(
   '/:id',
-  requireRole('superadmin', 'admin'),
+  requirePermission(PERMISSIONS.SITES_UPDATE),
   requireSiteAccess('id'),
   validate({
     body: z.object({
@@ -43,7 +50,7 @@ router.patch(
 
 router.delete(
   '/:id',
-  requireRole('superadmin'),
+  requirePermission(PERMISSIONS.SITES_DELETE),
   asyncHandler(sitesController.deleteSite)
 );
 

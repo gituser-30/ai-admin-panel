@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Edit3, Copy, Trash2, ExternalLink, Globe, EyeOff } from 'lucide-react';
+import { Plus, Edit3, Copy, Trash2, ExternalLink, Globe, EyeOff, Send } from 'lucide-react';
 import { api } from '../api/client';
-import { useSiteStore } from '../store/authStore';
+import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
+import { hasPermission } from '../utils/permissions';
 
 export function PagesList() {
+  const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
+  const canCreate = hasPermission(user, 'pages:create');
+  const canUpdate = hasPermission(user, 'pages:update');
+  const canPublish = hasPermission(user, 'pages:publish');
+  const canDuplicate = hasPermission(user, 'pages:duplicate');
+  const canDelete = hasPermission(user, 'pages:delete');
+  const canSubmitReview = hasPermission(user, 'pages:submit_review');
   const [pages, setPages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
@@ -69,6 +77,12 @@ export function PagesList() {
     loadPages();
   };
 
+  const handleSubmitReview = async (page) => {
+    await api.post(`/pages/${page._id}/submit-review`, {});
+    addToast('Submitted for review!', 'success');
+    loadPages();
+  };
+
   if (!currentSite) {
     return <div className="text-slate-500">Please clone or select a website first.</div>;
   }
@@ -80,13 +94,15 @@ export function PagesList() {
           <h1 className="text-2xl font-bold text-slate-900">Pages</h1>
           <p className="text-sm text-slate-500">Click Edit on any page to change text, pictures, and buttons.</p>
         </div>
-        <button
-          onClick={() => setShowNew(true)}
-          className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold px-4 py-2.5 rounded-xl"
-        >
-          <Plus className="w-4 h-4" />
-          New Page
-        </button>
+        {canCreate && (
+          <button
+            onClick={() => setShowNew(true)}
+            className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold px-4 py-2.5 rounded-xl"
+          >
+            <Plus className="w-4 h-4" />
+            New Page
+          </button>
+        )}
       </div>
 
       {showNew && (
@@ -164,39 +180,61 @@ export function PagesList() {
                     {p.originalUrl && <div className="text-xs text-slate-400 truncate max-w-xs">{p.originalUrl}</div>}
                   </td>
                   <td className="py-3.5 px-4">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        p.status === 'published'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}
-                    >
-                      {p.status === 'published' ? 'Live' : 'Draft'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                          p.status === 'published'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {p.status === 'published' ? 'Live' : 'Draft'}
+                      </span>
+                      {p.approvalStatus && p.approvalStatus !== 'none' && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 capitalize">
+                          {p.approvalStatus.replace('_', ' ')}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-3.5 px-4">
                     <div className="flex items-center justify-end gap-1.5">
-                      <Link
-                        to={`/pages/${p._id}/edit`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-50 text-brand-700 font-medium hover:bg-brand-100"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        Edit
-                      </Link>
-                      <button
-                        onClick={() => handleTogglePublish(p)}
-                        title={p.status === 'published' ? 'Hide page' : 'Publish live'}
-                        className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
-                      >
-                        {p.status === 'published' ? <EyeOff className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
-                      </button>
-                      <button
-                        onClick={() => handleDuplicate(p._id)}
-                        title="Duplicate page"
-                        className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
+                      {canUpdate && (
+                        <Link
+                          to={`/pages/${p._id}/edit`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-50 text-brand-700 font-medium hover:bg-brand-100"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </Link>
+                      )}
+                      {canPublish && (
+                        <button
+                          onClick={() => handleTogglePublish(p)}
+                          title={p.status === 'published' ? 'Hide page' : 'Publish live'}
+                          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
+                        >
+                          {p.status === 'published' ? <EyeOff className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+                        </button>
+                      )}
+                      {!canPublish && canSubmitReview && p.status === 'draft' && p.approvalStatus !== 'pending_review' && (
+                        <button
+                          onClick={() => handleSubmitReview(p)}
+                          title="Submit for review"
+                          className="p-2 rounded-lg text-brand-600 hover:bg-brand-50"
+                        >
+                          <Send className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDuplicate && (
+                        <button
+                          onClick={() => handleDuplicate(p._id)}
+                          title="Duplicate page"
+                          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                      )}
                       <a
                         href={`/sites/${currentSite.domain}${p.path}`}
                         target="_blank"
@@ -206,13 +244,15 @@ export function PagesList() {
                       >
                         <ExternalLink className="w-4 h-4" />
                       </a>
-                      <button
-                        onClick={() => handleTrash(p)}
-                        title="Move to Trash"
-                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          onClick={() => handleTrash(p)}
+                          title="Move to Trash"
+                          className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Site } from '../models/Site.js';
 import { CloneJob } from '../models/CloneJob.js';
 import { AppError } from '../middleware/error.js';
+import { assertSiteAccess } from '../middleware/permissions.js';
 import { assertSafeUrl } from '../services/security/ssrfGuard.js';
 import { enqueueCloneJob } from '../workers/cloneWorker.js';
 import { logAudit } from '../utils/audit.js';
@@ -67,6 +68,7 @@ export async function getCloneJob(req, res) {
   if (!job) {
     throw new AppError('Clone job not found', 404, 'JOB_NOT_FOUND');
   }
+  assertSiteAccess(req.user, job.siteId);
   res.json({ job });
 }
 
@@ -77,18 +79,22 @@ export async function getCloneReport(req, res) {
   if (!job) {
     throw new AppError('Clone job not found', 404, 'JOB_NOT_FOUND');
   }
+  assertSiteAccess(req.user, job.siteId);
   res.json({ report: job });
 }
 
 export async function cancelCloneJob(req, res) {
+  const existing = await CloneJob.findById(req.params.jobId).lean();
+  if (!existing) {
+    throw new AppError('Clone job not found', 404, 'JOB_NOT_FOUND');
+  }
+  assertSiteAccess(req.user, existing.siteId);
+
   const job = await CloneJob.findByIdAndUpdate(
     req.params.jobId,
     { status: 'cancelled', finishedAt: new Date() },
     { new: true }
   );
-  if (!job) {
-    throw new AppError('Clone job not found', 404, 'JOB_NOT_FOUND');
-  }
   res.json({ job });
 }
 

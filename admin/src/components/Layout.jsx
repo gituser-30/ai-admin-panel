@@ -16,24 +16,27 @@ import {
   Trash2,
   LogOut,
   ExternalLink,
-  Globe
+  Globe,
+  CheckSquare
 } from 'lucide-react';
 import { useAuthStore, useSiteStore } from '../store/authStore';
+import { hasPermission, ROLE_LABELS } from '../utils/permissions';
 
 const navItems = [
   { to: '/', label: 'Home', icon: LayoutDashboard, end: true },
-  { to: '/clone', label: 'Clone a Website', icon: Wand2 },
-  { to: '/pages', label: 'Pages', icon: FileText },
-  { to: '/collections', label: 'Lists & Items', icon: Layers },
-  { to: '/media', label: 'Pictures & Files', icon: ImageIcon },
-  { to: '/menus', label: 'Navigation Menus', icon: MenuIcon },
-  { to: '/forms', label: 'Forms & Messages', icon: MessageSquare },
-  { to: '/seo', label: 'Google & Sharing', icon: Search },
-  { to: '/theme', label: 'Design & Colors', icon: Palette, roles: ['superadmin', 'admin'] },
-  { to: '/history', label: 'History & Undo', icon: History },
-  { to: '/users', label: 'Team Members', icon: Users, roles: ['superadmin', 'admin'] },
-  { to: '/settings', label: 'Settings', icon: Settings, roles: ['superadmin', 'admin'] },
-  { to: '/trash', label: 'Trash', icon: Trash2 }
+  { to: '/clone', label: 'Clone a Website', icon: Wand2, permission: 'clone:start' },
+  { to: '/pages', label: 'Pages', icon: FileText, permission: 'pages:read' },
+  { to: '/approvals', label: 'Approvals', icon: CheckSquare, permission: 'pages:approve' },
+  { to: '/collections', label: 'Lists & Items', icon: Layers, permission: 'collections:read' },
+  { to: '/media', label: 'Pictures & Files', icon: ImageIcon, permission: 'media:read' },
+  { to: '/menus', label: 'Navigation Menus', icon: MenuIcon, permission: 'menus:read' },
+  { to: '/forms', label: 'Forms & Messages', icon: MessageSquare, permission: 'forms:read' },
+  { to: '/seo', label: 'Google & Sharing', icon: Search, permission: 'seo:read' },
+  { to: '/theme', label: 'Design & Colors', icon: Palette, permission: 'theme:update' },
+  { to: '/history', label: 'History & Undo', icon: History, permission: 'versions:read' },
+  { to: '/users', label: 'Team Members', icon: Users, permission: 'users:read' },
+  { to: '/settings', label: 'Settings', icon: Settings, permission: 'sites:update' },
+  { to: '/trash', label: 'Trash', icon: Trash2, permission: 'pages:read' }
 ];
 
 export function Layout() {
@@ -101,7 +104,7 @@ export function Layout() {
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems
-            .filter((item) => !item.roles || item.roles.includes(user?.role))
+            .filter((item) => !item.permission || hasPermission(user, item.permission))
             .map((item) => {
               const Icon = item.icon;
               return (
@@ -128,7 +131,7 @@ export function Layout() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-sm font-medium text-slate-900 truncate">{user?.name}</div>
-              <div className="text-xs text-slate-500 capitalize">{user?.role}</div>
+              <div className="text-xs text-slate-500">{ROLE_LABELS[user?.role] || user?.role}</div>
             </div>
             <button
               onClick={handleLogout}
