@@ -18,6 +18,7 @@ import { Users } from './pages/Users';
 import { Settings } from './pages/Settings';
 import { Trash } from './pages/Trash';
 import { Approvals } from './pages/Approvals';
+import { AuditLogs } from './pages/AuditLogs';
 import { ToastContainer } from './components/ui/Toast';
 
 function ProtectedRoute({ children }) {
@@ -73,6 +74,7 @@ export function App() {
           <Route path="theme" element={<Theme />} />
           <Route path="history" element={<History />} />
           <Route path="users" element={<Users />} />
+          <Route path="audit-logs" element={<AuditLogs />} />
           <Route path="settings" element={<Settings />} />
           <Route path="trash" element={<Trash />} />
         </Route>

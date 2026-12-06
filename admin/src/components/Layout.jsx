@@ -17,7 +17,8 @@ import {
   LogOut,
   ExternalLink,
   Globe,
-  CheckSquare
+  CheckSquare,
+  ScrollText
 } from 'lucide-react';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { hasPermission, ROLE_LABELS } from '../utils/permissions';
@@ -35,6 +36,7 @@ const navItems = [
   { to: '/theme', label: 'Design & Colors', icon: Palette, permission: 'theme:update' },
   { to: '/history', label: 'History & Undo', icon: History, permission: 'versions:read' },
   { to: '/users', label: 'Team Members', icon: Users, permission: 'users:read' },
+  { to: '/audit-logs', label: 'Audit Logs', icon: ScrollText, superadminOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings, permission: 'sites:update' },
   { to: '/trash', label: 'Trash', icon: Trash2, permission: 'pages:read' }
 ];
@@ -54,16 +56,18 @@ export function Layout() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="h-screen overflow-hidden flex bg-slate-50">
       <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0">
         <div className="p-4 border-b border-slate-200">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center font-bold text-lg">
-              S
-            </div>
-            <div>
-              <div className="font-semibold text-slate-900 leading-tight">SiteClone Studio</div>
-              <div className="text-xs text-slate-500">No-Code Website Manager</div>
+          <div className="flex flex-col items-center text-center gap-2">
+            <img
+              src="https://www.nktt.edu.in/common/assets/img/logo-wide1.png"
+              alt="NKTT College Logo"
+              className="h-20 w-auto max-w-[180px] object-contain mx-auto drop-shadow-sm"
+            />
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900 leading-tight text-sm tracking-tight">NKTT CMS</div>
+              <div className="text-[11px] text-slate-500">College Website Manager</div>
             </div>
           </div>
 
@@ -104,7 +108,7 @@ export function Layout() {
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems
-            .filter((item) => !item.permission || hasPermission(user, item.permission))
+            .filter((item) => (!item.superadminOnly || user?.role === 'superadmin') && (!item.permission || hasPermission(user, item.permission)))
             .map((item) => {
               const Icon = item.icon;
               return (
