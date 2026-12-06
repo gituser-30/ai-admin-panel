@@ -111,3 +111,40 @@ export async function resyncSite(req, res) {
   await enqueueCloneJob(job._id);
   res.status(202).json({ jobId: job._id, message: 'Re-sync started' });
 }
+
+export async function syncRemainingPages(req, res) {
+  const site = await Site.findById(req.params.siteId);
+  if (!site || !site.sourceUrl) {
+    throw new AppError('Website or original URL not found', 404, 'SITE_NOT_FOUND');
+  }
+
+  const { maxPages = 300, depth = 6, targetUrls = [] } = req.body || {};
+
+  const job = await CloneJob.create({
+    siteId: site._id,
+    sourceUrl: site.sourceUrl,
+    options: {
+      maxPages: Number(maxPages) || 300,
+      depth: Number(depth) || 6,
+      includeSubdomains: false,
+      respectRobots: true,
+      mode: 'incremental',
+      targetUrls: Array.isArray(targetUrls) ? targetUrls.filter(Boolean) : []
+    },
+    status: 'queued'
+  });
+
+  await enqueueCloneJob(job._id);
+
+  await logAudit({
+    userId: req.user._id,
+    siteId: site._id,
+    action: 'clone.sync-remaining',
+    entityType: 'clone-job',
+    entityId: job._id,
+    details: { maxPages, targetUrlsCount: targetUrls.length },
+    ip: req.ip
+  });
+
+  res.status(202).json({ jobId: job._id, message: 'Syncing remaining pages into your website' });
+}

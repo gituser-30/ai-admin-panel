@@ -18,31 +18,38 @@ export async function buildSiteInDatabase({
   globalFooterSig,
   inferredCollections,
   ownerId,
+  incremental = false,
   onLog = () => {}
 }) {
   const pagePathSet = new Set(segmentedPages.map((p) => p.path));
 
-  // Save theme & head meta on Site
-  site.theme.cssAssetIds = assetResult.cssAssets.map((a) => a._id);
-  site.theme.fontAssetIds = assetResult.fontAssets.map((a) => a._id);
-  site.theme.cssVariables = assetResult.cssVariables || {};
-  site.theme.originalCssVariables = assetResult.cssVariables || {};
-  site.theme.globalCss = assetResult.inlineCss || '';
-  site.theme.detectedFonts = assetResult.detectedFonts || [];
-  site.settings.thirdPartyScripts = assetResult.thirdPartyScripts || [];
+  if (!incremental) {
+    // Save theme & head meta on Site
+    site.theme.cssAssetIds = assetResult.cssAssets.map((a) => a._id);
+    site.theme.fontAssetIds = assetResult.fontAssets.map((a) => a._id);
+    site.theme.cssVariables = assetResult.cssVariables || {};
+    site.theme.originalCssVariables = assetResult.cssVariables || {};
+    site.theme.globalCss = assetResult.inlineCss || '';
+    site.theme.detectedFonts = assetResult.detectedFonts || [];
+    site.settings.thirdPartyScripts = assetResult.thirdPartyScripts || [];
 
-  const firstHead = segmentedPages[0]?.headInfo || {};
-  site.headMeta = {
-    lang: firstHead.lang || 'en',
-    dir: firstHead.dir || 'ltr',
-    preservedHeadTags: firstHead.preservedHeadTags || [],
-    bodyClass: firstHead.bodyClass || ''
-  };
+    const firstHead = segmentedPages[0]?.headInfo || {};
+    site.headMeta = {
+      lang: firstHead.lang || 'en',
+      dir: firstHead.dir || 'ltr',
+      preservedHeadTags: firstHead.preservedHeadTags || [],
+      bodyClass: firstHead.bodyClass || ''
+    };
+  }
 
-  let globalHeaderBlock = null;
-  let globalFooterBlock = null;
+  let globalHeaderBlock = incremental && site.globalBlocks?.header
+    ? await Block.findById(site.globalBlocks.header)
+    : null;
+  let globalFooterBlock = incremental && site.globalBlocks?.footer
+    ? await Block.findById(site.globalBlocks.footer)
+    : null;
   let totalBlocks = 0;
-  let mainMenuExtracted = false;
+  let mainMenuExtracted = incremental;
 
   const createdPages = [];
 
@@ -178,19 +185,21 @@ export async function buildSiteInDatabase({
   site.status = 'ready';
   await site.save();
 
-  // Save Version 1 ("Restore original clone")
-  await Version.create({
-    siteId: site._id,
-    entityType: 'site-snapshot',
-    entityId: site._id,
-    snapshot: {
-      pages: createdPages.map((p) => p.toObject()),
-      theme: site.theme
-    },
-    note: 'Original cloned website',
-    isOriginalClone: true,
-    createdBy: ownerId
-  });
+  if (!incremental) {
+    // Save Version 1 ("Restore original clone")
+    await Version.create({
+      siteId: site._id,
+      entityType: 'site-snapshot',
+      entityId: site._id,
+      snapshot: {
+        pages: createdPages.map((p) => p.toObject()),
+        theme: site.theme
+      },
+      note: 'Original cloned website',
+      isOriginalClone: true,
+      createdBy: ownerId
+    });
+  }
 
   onLog(`Built ${createdPages.length} pages and ${totalBlocks} editable sections in database`);
   return { pages: createdPages, totalBlocks };

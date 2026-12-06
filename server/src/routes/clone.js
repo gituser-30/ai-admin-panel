@@ -39,5 +39,6 @@ router.get('/:jobId', requirePermission(PERMISSIONS.CLONE_READ), asyncHandler(cl
 router.get('/:jobId/report', requirePermission(PERMISSIONS.CLONE_READ), asyncHandler(cloneController.getCloneReport));
 router.post('/:jobId/cancel', requirePermission(PERMISSIONS.CLONE_CANCEL), asyncHandler(cloneController.cancelCloneJob));
 router.post('/:siteId/resync', requirePermission(PERMISSIONS.CLONE_RESYNC), requireSiteAccess('siteId'), asyncHandler(cloneController.resyncSite));
+router.post('/:siteId/sync-remaining', requirePermission(PERMISSIONS.CLONE_RESYNC), requireSiteAccess('siteId'), asyncHandler(cloneController.syncRemainingPages));
 
 export default router;

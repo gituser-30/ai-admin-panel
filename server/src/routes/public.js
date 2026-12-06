@@ -63,7 +63,15 @@ publicApiRouter.get(
 
     const regex = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     const [pages, items] = await Promise.all([
-      Page.find({ siteId, status: 'published', deletedAt: null, title: regex }).select('title path').limit(15).lean(),
+      Page.find({
+        siteId,
+        status: 'published',
+        deletedAt: null,
+        $or: [{ title: regex }, { path: regex }]
+      })
+        .select('title path')
+        .limit(15)
+        .lean(),
       CollectionItem.find({ siteId, status: 'published', deletedAt: null, 'data.title': regex }).select('slug data.title').limit(15).lean()
     ]);
 

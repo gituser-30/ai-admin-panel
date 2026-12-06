@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { assertSafeUrl, safeFetch } from '../security/ssrfGuard.js';
 import { isSameSite, normalizeUrl } from './urlUtils.js';
+import { navigateFast } from './concurrency.js';
 
 async function fetchRobotsDisallow(origin, allowLocalhostInTest = false) {
   try {
@@ -86,11 +87,90 @@ export async function crawlSite(browser, startUrl, options = {}, onLog = () => {
 
   const pages = [];
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const CONCURRENCY = 4;
+  let activeWorkers = 0;
 
-  try {
-    while (queue.length > 0 && pages.length < maxPages) {
+  async function processUrl(current) {
+    const page = await context.newPage();
+    try {
+      await assertSafeUrl(current.url, { allowLocalhostInTest });
+      const resp = await navigateFast(page, current.url, 15000);
+
+      // Auto-scroll to trigger lazy-loaded content
+      await page.evaluate(async () => {
+        await new Promise((resolve) => {
+          let total = 0;
+          const step = 600;
+          const timer = setInterval(() => {
+            window.scrollBy(0, step);
+            total += step;
+            if (total >= document.body.scrollHeight || total > 15000) {
+              clearInterval(timer);
+              window.scrollTo(0, 0);
+              resolve();
+            }
+          }, 30);
+        });
+      });
+
+      await page.waitForTimeout(100);
+
+      const title = (await page.title()) || current.url;
+      const hrefs = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))
+      );
+
+      const discovered = [];
+      for (const href of hrefs) {
+        if (!href || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) continue;
+        const norm = normalizeUrl(href, current.url);
+        if (!norm) continue;
+        if (!isSameSite(norm, normalizedStart, includeSubdomains)) continue;
+        if (SKIP_EXTENSIONS.test(new URL(norm).pathname)) continue;
+        discovered.push(norm);
+        if (!visited.has(norm) && !queued.has(norm) && current.depth + 1 <= depth) {
+          queued.add(norm);
+          queue.push({ url: norm, depth: current.depth + 1 });
+        }
+      }
+
+      const status = resp ? resp.status() : 200;
+      if (status >= 400) {
+        onLog(`Skipped HTTP ${status} (${current.url})`, 'warn');
+        return;
+      }
+
+      const ct = (resp?.headers()?.['content-type'] || '').toLowerCase();
+      if (ct && !ct.includes('text/html')) {
+        onLog(`Skipped non-HTML (${ct.split(';')[0]}): ${current.url}`, 'warn');
+        return;
+      }
+
+      if (pages.length < maxPages) {
+        pages.push({
+          url: current.url,
+          title,
+          links: [...new Set(discovered)],
+          status
+        });
+        onLog(`Crawled (${pages.length}/${maxPages}): ${current.url}`);
+      }
+    } catch (err) {
+      onLog(`Failed to crawl ${current.url}: ${err.message}`, 'warn');
+    } finally {
+      await page.close();
+    }
+  }
+
+  async function worker() {
+    while (pages.length < maxPages) {
       const current = queue.shift();
-      if (!current || visited.has(current.url)) continue;
+      if (!current) {
+        if (activeWorkers === 0) return;
+        await new Promise((r) => setTimeout(r, 50));
+        continue;
+      }
+      if (visited.has(current.url)) continue;
       if (current.depth > depth) continue;
       if (SKIP_EXTENSIONS.test(new URL(current.url).pathname)) continue;
       if (respectRobots && isDisallowed(current.url, disallowRules)) {
@@ -99,68 +179,20 @@ export async function crawlSite(browser, startUrl, options = {}, onLog = () => {
       }
 
       visited.add(current.url);
-      const page = await context.newPage();
+      activeWorkers += 1;
       try {
-        await assertSafeUrl(current.url, { allowLocalhostInTest });
-        const resp = await page.goto(current.url, { waitUntil: 'networkidle', timeout: 30000 }).catch(async () => {
-          return page.goto(current.url, { waitUntil: 'domcontentloaded', timeout: 25000 });
-        });
-
-        // Auto-scroll to trigger lazy-loaded content
-        await page.evaluate(async () => {
-          await new Promise((resolve) => {
-            let total = 0;
-            const step = 400;
-            const timer = setInterval(() => {
-              window.scrollBy(0, step);
-              total += step;
-              if (total >= document.body.scrollHeight || total > 15000) {
-                clearInterval(timer);
-                window.scrollTo(0, 0);
-                resolve();
-              }
-            }, 60);
-          });
-        });
-
-        await page.waitForTimeout(300);
-
-        const title = (await page.title()) || current.url;
-        const hrefs = await page.evaluate(() =>
-          Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))
-        );
-
-        const discovered = [];
-        for (const href of hrefs) {
-          if (!href || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) continue;
-          const norm = normalizeUrl(href, current.url);
-          if (!norm) continue;
-          if (!isSameSite(norm, normalizedStart, includeSubdomains)) continue;
-          if (SKIP_EXTENSIONS.test(new URL(norm).pathname)) continue;
-          discovered.push(norm);
-          if (!visited.has(norm) && !queued.has(norm) && current.depth + 1 <= depth) {
-            queued.add(norm);
-            queue.push({ url: norm, depth: current.depth + 1 });
-          }
-        }
-
-        const status = resp ? resp.status() : 200;
-        pages.push({
-          url: current.url,
-          title,
-          links: [...new Set(discovered)],
-          status
-        });
-        onLog(`Crawled (${pages.length}/${maxPages}): ${current.url}`);
-      } catch (err) {
-        onLog(`Failed to crawl ${current.url}: ${err.message}`, 'warn');
+        await processUrl(current);
       } finally {
-        await page.close();
+        activeWorkers -= 1;
       }
     }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
   } finally {
     await context.close();
   }
 
-  return pages;
+  return pages.slice(0, maxPages);
 }

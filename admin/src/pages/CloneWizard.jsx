@@ -64,9 +64,13 @@ export function CloneWizard() {
             await fetchSites();
             setReport(data.job);
             setStep(4);
-          } else if (data.job.status === 'failed') {
+          } else if (data.job.status === 'failed' || data.job.status === 'cancelled') {
             clearInterval(timer);
-            setError(data.job.error || 'Cloning failed');
+            setError(
+              data.job.status === 'cancelled'
+                ? 'Clone job was cancelled.'
+                : data.job.error || 'Cloning failed'
+            );
           }
         }
       } catch {
@@ -274,6 +278,24 @@ export function CloneWizard() {
                 {l.message}
               </div>
             ))}
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await api.post(`/clone/${jobId}/cancel`);
+                  setError('Clone job was cancelled.');
+                  addToast('Clone job cancelled', 'info');
+                } catch {
+                  addToast('Could not cancel clone job', 'error');
+                }
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50"
+            >
+              Cancel Cloning
+            </button>
           </div>
         </div>
       )}
