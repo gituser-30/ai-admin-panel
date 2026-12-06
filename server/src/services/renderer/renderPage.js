@@ -381,6 +381,11 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
     }
   });
 
+  // Support nested .dropend submenus on hover/click
+  var nestedStyle = document.createElement('style');
+  nestedStyle.textContent = '.dropdown-menu .dropend { position: relative; } .dropdown-menu .dropend > .dropdown-menu { top: 0; left: 100%; margin-top: -1px; } .dropdown-menu .dropend:hover > .dropdown-menu { display: block; }';
+  document.head.appendChild(nestedStyle);
+
   // Live site search / autocomplete for #search-input + #suggestions
   var searchInput = document.getElementById('search-input');
   var suggestionsEl = document.getElementById('suggestions');
