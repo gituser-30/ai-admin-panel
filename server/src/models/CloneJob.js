@@ -8,7 +8,9 @@ const cloneJobSchema = new mongoose.Schema(
       maxPages: { type: Number, default: 200 },
       depth: { type: Number, default: 5 },
       includeSubdomains: { type: Boolean, default: false },
-      respectRobots: { type: Boolean, default: true }
+      respectRobots: { type: Boolean, default: true },
+      mode: { type: String, enum: ['full', 'incremental'], default: 'full' },
+      targetUrls: { type: [String], default: [] }
     },
     status: {
       type: String,

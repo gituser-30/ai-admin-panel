@@ -6,6 +6,8 @@ import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { getRedisClient, initRedis } from './config/redis.js';
 import { closeCloneQueue, initCloneQueue, setSocketEmitter } from './workers/cloneWorker.js';
+import { CloneJob } from './models/CloneJob.js';
+import { Site } from './models/Site.js';
 import { logger } from './utils/logger.js';
 
 let ioInstance = null;
@@ -17,6 +19,26 @@ export function getIO() {
 async function start() {
   await connectDB();
   await initRedis();
+
+  // Clean up any in-progress clone jobs orphaned by a previous server restart
+  const staleJobs = await CloneJob.find({ status: 'running' }).select('_id siteId').lean();
+  if (staleJobs.length > 0) {
+    await CloneJob.updateMany(
+      { _id: { $in: staleJobs.map((j) => j._id) } },
+      {
+        status: 'failed',
+        error: 'Server restarted while cloning was in progress. Please start a new clone.',
+        finishedAt: new Date(),
+        progress: { step: 'Interrupted', percent: 100, message: 'Server restarted while cloning was in progress.' }
+      }
+    );
+    await Site.updateMany(
+      { _id: { $in: staleJobs.map((j) => j.siteId) }, status: 'cloning' },
+      { status: 'failed' }
+    );
+    logger.warn({ count: staleJobs.length }, 'Marked orphaned running clone jobs as failed');
+  }
+
   initCloneQueue();
 
   const app = createApp();
@@ -78,6 +100,13 @@ async function start() {
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('unhandledRejection', (err) => {
+    logger.error({ err }, 'Unhandled promise rejection');
+  });
+  process.on('uncaughtException', (err) => {
+    logger.error({ err }, 'Uncaught exception');
+    process.exit(1);
+  });
 }
 
 start().catch((err) => {

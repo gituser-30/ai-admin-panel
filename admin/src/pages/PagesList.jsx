@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Edit3, Copy, Trash2, ExternalLink, Globe, EyeOff, Send } from 'lucide-react';
+import { Plus, Edit3, Copy, Trash2, ExternalLink, Globe, EyeOff, Send, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
@@ -21,6 +21,11 @@ export function PagesList() {
   const [newTitle, setNewTitle] = useState('');
   const [newPath, setNewPath] = useState('');
   const [copyFromPageId, setCopyFromPageId] = useState('');
+  const [showSync, setShowSync] = useState(false);
+  const [syncMaxPages, setSyncMaxPages] = useState(300);
+  const [syncTargetUrl, setSyncTargetUrl] = useState('');
+  const [syncJobId, setSyncJobId] = useState(null);
+  const [syncProgress, setSyncProgress] = useState(null);
   const addToast = useToastStore((s) => s.addToast);
   const navigate = useNavigate();
 
@@ -38,6 +43,53 @@ export function PagesList() {
   useEffect(() => {
     loadPages();
   }, [currentSite?._id]);
+
+  useEffect(() => {
+    if (!syncJobId) return;
+    const timer = setInterval(async () => {
+      try {
+        const { data } = await api.get(`/clone/${syncJobId}`);
+        if (data.job) {
+          setSyncProgress(data.job.progress);
+          if (data.job.status === 'completed') {
+            clearInterval(timer);
+            setSyncJobId(null);
+            setSyncProgress(null);
+            addToast(
+              `Sync complete! Built ${data.job.stats?.pages ?? 0} missing/incomplete page(s).`,
+              'success'
+            );
+            loadPages();
+          } else if (data.job.status === 'failed' || data.job.status === 'cancelled') {
+            clearInterval(timer);
+            setSyncJobId(null);
+            setSyncProgress(null);
+            addToast(data.job.error || 'Sync failed', 'error');
+          }
+        }
+      } catch {
+        // ignore poll error
+      }
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [syncJobId]);
+
+  const startSyncRemaining = async (targetUrls = []) => {
+    try {
+      const { data } = await api.post(`/clone/${currentSite._id}/sync-remaining`, {
+        maxPages: Number(syncMaxPages) || 300,
+        depth: 6,
+        targetUrls
+      });
+      setShowSync(false);
+      setSyncTargetUrl('');
+      setSyncJobId(data.jobId);
+      setSyncProgress({ step: 'Starting', percent: 5, message: 'Scanning for remaining pages...' });
+      addToast('Syncing remaining pages in background...', 'info');
+    } catch (err) {
+      addToast(err.response?.data?.error?.message || 'Could not start sync', 'error');
+    }
+  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -94,16 +146,106 @@ export function PagesList() {
           <h1 className="text-2xl font-bold text-slate-900">Pages</h1>
           <p className="text-sm text-slate-500">Click Edit on any page to change text, pictures, and buttons.</p>
         </div>
-        {canCreate && (
-          <button
-            onClick={() => setShowNew(true)}
-            className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold px-4 py-2.5 rounded-xl"
-          >
-            <Plus className="w-4 h-4" />
-            New Page
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {canCreate && (
+            <button
+              onClick={() => setShowSync(true)}
+              disabled={Boolean(syncJobId)}
+              className="inline-flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 font-semibold px-4 py-2.5 rounded-xl disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncJobId ? 'animate-spin' : ''}`} />
+              {syncJobId ? 'Syncing Pages...' : 'Fetch Remaining Pages'}
+            </button>
+          )}
+          {canCreate && (
+            <button
+              onClick={() => setShowNew(true)}
+              className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold px-4 py-2.5 rounded-xl"
+            >
+              <Plus className="w-4 h-4" />
+              New Page
+            </button>
+          )}
+        </div>
       </div>
+
+      {syncProgress && (
+        <div className="bg-brand-50 border border-brand-200 rounded-2xl p-4 space-y-2">
+          <div className="flex items-center justify-between text-sm">
+            <span className="font-semibold text-brand-900">
+              {syncProgress.step}: <span className="font-normal">{syncProgress.message}</span>
+            </span>
+            <span className="font-bold text-brand-700">{syncProgress.percent}%</span>
+          </div>
+          <div className="w-full h-2 bg-brand-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-brand-600 transition-all duration-300"
+              style={{ width: `${syncProgress.percent}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {showSync && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-slate-900">Generate Remaining &amp; Incomplete Pages</h2>
+            <button type="button" onClick={() => setShowSync(false)} className="text-sm text-slate-500">
+              Close
+            </button>
+          </div>
+          <p className="text-sm text-slate-500">
+            This keeps all your existing edited pages safe and only fetches pages from{' '}
+            <strong>{currentSite.sourceUrl}</strong> that are missing or incomplete.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl border border-slate-200 space-y-3">
+              <div className="font-semibold text-sm text-slate-900">Option 1: Auto-find all remaining pages</div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Max pages to scan on live site</label>
+                <input
+                  type="number"
+                  min={10}
+                  max={500}
+                  value={syncMaxPages}
+                  onChange={(e) => setSyncMaxPages(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => startSyncRemaining([])}
+                className="w-full py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+              >
+                Scan &amp; Build Missing Pages
+              </button>
+            </div>
+
+            <div className="p-4 rounded-xl border border-slate-200 space-y-3">
+              <div className="font-semibold text-sm text-slate-900">Option 2: Fetch a specific page URL</div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Page URL on original website</label>
+                <input
+                  type="url"
+                  value={syncTargetUrl}
+                  onChange={(e) => setSyncTargetUrl(e.target.value)}
+                  placeholder={`${currentSite.sourceUrl}/some-page`}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={!syncTargetUrl.trim()}
+                onClick={() => startSyncRemaining([syncTargetUrl.trim()])}
+                className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold disabled:opacity-40"
+              >
+                Fetch This Page Only
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showNew && (
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
@@ -156,7 +298,7 @@ export function PagesList() {
         </form>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
         {loading ? (
           <div className="p-8 text-center text-slate-500 text-sm">Loading pages...</div>
         ) : pages.length === 0 ? (
@@ -167,17 +309,17 @@ export function PagesList() {
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500 uppercase">
                 <th className="py-3 px-4">Page Name</th>
                 <th className="py-3 px-4">Web Address</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {pages.map((p) => (
                 <tr key={p._id} className="hover:bg-slate-50/70">
-                  <td className="py-3.5 px-4 font-semibold text-slate-900">{p.title}</td>
-                  <td className="py-3.5 px-4 text-slate-500">
-                    <div>{p.path}</div>
-                    {p.originalUrl && <div className="text-xs text-slate-400 truncate max-w-xs">{p.originalUrl}</div>}
+                  <td className="py-3.5 px-4 font-semibold text-slate-900 max-w-xs break-words">{p.title}</td>
+                  <td className="py-3.5 px-4 text-slate-500 max-w-xs">
+                    <div className="truncate">{p.path}</div>
+                    {p.originalUrl && <div className="text-xs text-slate-400 truncate">{p.originalUrl}</div>}
                   </td>
                   <td className="py-3.5 px-4">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -195,10 +337,26 @@ export function PagesList() {
                           {p.approvalStatus.replace('_', ' ')}
                         </span>
                       )}
+                      {(!p.blockIds || p.blockIds.length === 0) && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">
+                          Incomplete
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="py-3.5 px-4">
                     <div className="flex items-center justify-end gap-1.5">
+                      {canUpdate && (!p.blockIds || p.blockIds.length === 0) && p.originalUrl && (
+                        <button
+                          onClick={() => startSyncRemaining([p.originalUrl])}
+                          disabled={Boolean(syncJobId)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 font-medium hover:bg-amber-100 text-xs"
+                          title="Re-fetch and build this incomplete page"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Rebuild
+                        </button>
+                      )}
                       {canUpdate && (
                         <Link
                           to={`/pages/${p._id}/edit`}

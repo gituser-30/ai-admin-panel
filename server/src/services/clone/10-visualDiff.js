@@ -3,15 +3,17 @@ import { PNG } from 'pngjs';
 import { storage } from '../storage/local.js';
 import { env } from '../../config/env.js';
 import { Block } from '../../models/Block.js';
-import { Page } from '../../models/Page.js';
 import { llm } from '../ai/groq.js';
 import { buildVisualFixPrompt } from '../ai/prompts/visualFix.js';
+import { mapWithConcurrency, navigateFast } from './concurrency.js';
 
 const VIEWPORTS = [
   { width: 1440, height: 900 },
   { width: 768, height: 1024 },
   { width: 390, height: 844 }
 ];
+
+const DIFF_CONCURRENCY = 4;
 
 function comparePngBuffers(bufA, bufB) {
   const imgA = PNG.sync.read(bufA);
@@ -43,28 +45,28 @@ export async function runVisualDiffLoop(browser, site, pages, capturedPages, onL
   const capturedMap = new Map(capturedPages.map((p) => [p.path, p]));
   const baseUrl = `http://127.0.0.1:${env.PORT}/sites/${site.domain}`;
 
-  for (const pageDoc of pages) {
+  await mapWithConcurrency(pages, DIFF_CONCURRENCY, async (pageDoc) => {
     const captured = capturedMap.get(pageDoc.path);
-    if (!captured) continue;
+    if (!captured) return;
 
-    for (const vp of VIEWPORTS) {
-      const origShotRel = captured.screenshots?.[vp.width];
-      if (!origShotRel || !(await storage.exists(site._id, origShotRel))) continue;
+    const targetUrl = `${baseUrl}${pageDoc.path === '/' ? '/' : pageDoc.path}`;
+    const context = await browser.newContext({ viewport: { width: VIEWPORTS[0].width, height: VIEWPORTS[0].height } });
+    const page = await context.newPage();
 
-      const origBuf = await storage.readFile(site._id, origShotRel);
-      let bestSimilarity = 0;
-      let bestDiffBuf = null;
-      let cloneShotRel = `screenshots/clone-${pageDoc.slug}-${vp.width}.png`;
-      const flaggedBlocks = [];
+    try {
+      // Desktop viewport (with up to 3 AI auto-fix attempts if configured)
+      const desktopVp = VIEWPORTS[0];
+      const desktopOrigRel = captured.screenshots?.[desktopVp.width];
+      if (desktopOrigRel && (await storage.exists(site._id, desktopOrigRel))) {
+        const origBuf = await storage.readFile(site._id, desktopOrigRel);
+        let bestSimilarity = 0;
+        let bestDiffBuf = null;
+        const cloneShotRel = `screenshots/clone-${pageDoc.slug}-${desktopVp.width}.png`;
+        const maxAttempts = llm.isConfigured() ? 3 : 1;
 
-      const maxAttempts = vp.width === 1440 ? 3 : 1;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
-        const page = await context.newPage();
-        try {
-          const targetUrl = `${baseUrl}${pageDoc.path === '/' ? '/' : pageDoc.path}`;
-          await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 25000 }).catch(() => {});
-          await page.waitForTimeout(300);
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          await navigateFast(page, targetUrl, 12000);
+          await page.waitForTimeout(150);
           const cloneBuf = await page.screenshot({ fullPage: true });
           await storage.saveFile(site._id, cloneShotRel, cloneBuf);
 
@@ -74,8 +76,7 @@ export async function runVisualDiffLoop(browser, site, pages, capturedPages, onL
 
           if (similarity >= threshold) break;
 
-          // Attempt AI CSS auto-fix on desktop viewport if configured
-          if (attempt < maxAttempts && llm.isConfigured() && pageDoc.blockIds?.length) {
+          if (attempt < maxAttempts && pageDoc.blockIds?.length) {
             const firstBlock = await Block.findById(pageDoc.blockIds[0]);
             if (firstBlock) {
               const fix = await llm.json(
@@ -95,38 +96,80 @@ export async function runVisualDiffLoop(browser, site, pages, capturedPages, onL
               }
             }
           }
-        } finally {
-          await context.close();
         }
-      }
 
-      const diffRel = `screenshots/diff-${pageDoc.slug}-${vp.width}.png`;
-      if (bestDiffBuf) {
-        await storage.saveFile(site._id, diffRel, bestDiffBuf);
-      }
+        const diffRel = `screenshots/diff-${pageDoc.slug}-${desktopVp.width}.png`;
+        if (bestDiffBuf) await storage.saveFile(site._id, diffRel, bestDiffBuf);
+        const passed = bestSimilarity >= threshold;
+        const flaggedBlocks = passed
+          ? []
+          : [
+              {
+                blockId: pageDoc.blockIds?.[0]?.toString() || '',
+                blockName: 'Page Layout',
+                reason: `Visual similarity ${(bestSimilarity * 100).toFixed(2)}% is below ${(threshold * 100).toFixed(1)}%`
+              }
+            ];
 
-      const passed = bestSimilarity >= threshold;
-      if (!passed) {
-        flaggedBlocks.push({
-          blockId: pageDoc.blockIds?.[0]?.toString() || '',
-          blockName: 'Page Layout',
-          reason: `Visual similarity ${(bestSimilarity * 100).toFixed(2)}% is below ${(threshold * 100).toFixed(1)}%`
+        report.push({
+          pageId: pageDoc._id,
+          path: pageDoc.path,
+          viewport: desktopVp.width,
+          similarity: Number(bestSimilarity.toFixed(4)),
+          passed,
+          originalScreenshot: storage.getPublicUrl(site._id, desktopOrigRel),
+          cloneScreenshot: storage.getPublicUrl(site._id, cloneShotRel),
+          diffImagePath: storage.getPublicUrl(site._id, diffRel),
+          flaggedBlocks
         });
       }
 
-      report.push({
-        pageId: pageDoc._id,
-        path: pageDoc.path,
-        viewport: vp.width,
-        similarity: Number(bestSimilarity.toFixed(4)),
-        passed,
-        originalScreenshot: storage.getPublicUrl(site._id, origShotRel),
-        cloneScreenshot: storage.getPublicUrl(site._id, cloneShotRel),
-        diffImagePath: storage.getPublicUrl(site._id, diffRel),
-        flaggedBlocks
-      });
+      // Tablet and Mobile viewports: reuse the already-loaded page by resizing viewport
+      for (const vp of VIEWPORTS.slice(1)) {
+        const origShotRel = captured.screenshots?.[vp.width];
+        if (!origShotRel || !(await storage.exists(site._id, origShotRel))) continue;
+
+        const origBuf = await storage.readFile(site._id, origShotRel);
+        const cloneShotRel = `screenshots/clone-${pageDoc.slug}-${vp.width}.png`;
+
+        if (page.url() === 'about:blank') {
+          await navigateFast(page, targetUrl, 12000);
+        }
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.waitForTimeout(120);
+
+        const cloneBuf = await page.screenshot({ fullPage: true });
+        await storage.saveFile(site._id, cloneShotRel, cloneBuf);
+
+        const { similarity, diffBuffer } = comparePngBuffers(origBuf, cloneBuf);
+        const diffRel = `screenshots/diff-${pageDoc.slug}-${vp.width}.png`;
+        if (diffBuffer) await storage.saveFile(site._id, diffRel, diffBuffer);
+
+        const passed = similarity >= threshold;
+        report.push({
+          pageId: pageDoc._id,
+          path: pageDoc.path,
+          viewport: vp.width,
+          similarity: Number(similarity.toFixed(4)),
+          passed,
+          originalScreenshot: storage.getPublicUrl(site._id, origShotRel),
+          cloneScreenshot: storage.getPublicUrl(site._id, cloneShotRel),
+          diffImagePath: storage.getPublicUrl(site._id, diffRel),
+          flaggedBlocks: passed
+            ? []
+            : [
+                {
+                  blockId: pageDoc.blockIds?.[0]?.toString() || '',
+                  blockName: 'Page Layout',
+                  reason: `Visual similarity ${(similarity * 100).toFixed(2)}% is below ${(threshold * 100).toFixed(1)}%`
+                }
+              ]
+        });
+      }
+    } finally {
+      await context.close();
     }
-  }
+  });
 
   const avg =
     report.length > 0

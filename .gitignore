@@ -8,3 +8,4 @@ server/storage/
 .tmp/
 .vitest-cache/
 *.log
+*.zip

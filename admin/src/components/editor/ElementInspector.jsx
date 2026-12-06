@@ -1,0 +1,500 @@
+import { useEffect, useState } from 'react';
+import {
+  CopyPlus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Image as ImageIcon,
+  Plus,
+  Sparkles,
+  RotateCcw
+} from 'lucide-react';
+import { api } from '../../api/client';
+import { useToastStore } from '../ui/Toast';
+
+const TAG_LABELS = {
+  a: 'Link / Menu Item',
+  button: 'Button',
+  img: 'Picture',
+  h1: 'Main Heading',
+  h2: 'Heading',
+  h3: 'Subheading',
+  h4: 'Small Heading',
+  p: 'Paragraph',
+  li: 'List / Menu Item',
+  span: 'Text',
+  div: 'Box / Container',
+  section: 'Section'
+};
+
+export function ElementInspector({
+  selectedElement,
+  pages = [],
+  siteId,
+  busy,
+  onAction
+}) {
+  const addToast = useToastStore((s) => s.addToast);
+  const info = selectedElement?.info;
+
+  const [text, setText] = useState('');
+  const [href, setHref] = useState('');
+  const [src, setSrc] = useState('');
+  const [alt, setAlt] = useState('');
+  const [color, setColor] = useState('');
+  const [bgColor, setBgColor] = useState('');
+  const [fontSize, setFontSize] = useState(16);
+  const [textAlign, setTextAlign] = useState('left');
+  const [padding, setPadding] = useState('');
+  const [showMediaPicker, setShowMediaPicker] = useState(false);
+  const [mediaList, setMediaList] = useState([]);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  useEffect(() => {
+    if (!info) return;
+    setText(info.text || '');
+    setHref(info.href || '');
+    setSrc(info.src || '');
+    setAlt(info.alt || '');
+    setColor(info.styles?.color || '');
+    setBgColor(info.styles?.backgroundColor || '');
+    setFontSize(info.styles?.fontSize || 16);
+    setTextAlign(info.styles?.textAlign || 'left');
+    setPadding('');
+  }, [selectedElement?.blockId, JSON.stringify(selectedElement?.elementPath)]);
+
+  if (!selectedElement || !info) {
+    return (
+      <div className="text-sm text-slate-400 text-center py-8 px-3">
+        Click any text, menu item, button, or picture on the page preview to edit, duplicate, style, or delete it.
+        <div className="mt-2 text-xs text-slate-400">
+          Tip: Double-click any text directly on the page to type inline!
+        </div>
+      </div>
+    );
+  }
+
+  const label = TAG_LABELS[info.tagName] || 'Item';
+
+  const handleUploadImage = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !siteId) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const { data } = await api.post(`/sites/${siteId}/media`, formData);
+      setSrc(data.media.url);
+      await onAction('update_element', { updates: { src: data.media.url } });
+      addToast('Picture updated!', 'success');
+    } catch (err) {
+      addToast(err.response?.data?.error?.message || 'Upload failed', 'error');
+    }
+  };
+
+  const openMediaLibrary = async () => {
+    if (!siteId) return;
+    try {
+      const { data } = await api.get(`/sites/${siteId}/media`);
+      setMediaList(data.media || []);
+      setShowMediaPicker(true);
+    } catch {
+      addToast('Could not load media library', 'error');
+    }
+  };
+
+  const handleAiImprove = async () => {
+    if (!text.trim()) return;
+    setAiLoading(true);
+    try {
+      const { data } = await api.post('/ai/improve-text', { text, action: 'improve' });
+      if (data.result?.suggestion) {
+        setText(data.result.suggestion);
+        await onAction('update_element', { updates: { text: data.result.suggestion } });
+        addToast('Text improved with AI!', 'success');
+      }
+    } catch (err) {
+      addToast(err.response?.data?.error?.message || 'AI helper unavailable', 'error');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const applyContentChanges = () => {
+    const updates = {};
+    if (!info.hasChildren || info.tagName === 'a' || info.tagName === 'button') {
+      if (text !== info.text) updates.text = text;
+    }
+    if (info.tagName === 'a' && href !== info.href) {
+      updates.href = href;
+    }
+    if (info.tagName === 'img') {
+      if (src !== info.src) updates.src = src;
+      if (alt !== info.alt) updates.alt = alt;
+    }
+    if (Object.keys(updates).length > 0) {
+      onAction('update_element', { updates });
+    }
+  };
+
+  const applyStyle = (stylePatch) => {
+    onAction('update_element', { updates: { styles: stylePatch } });
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header + Quick Actions */}
+      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">{label}</span>
+          <span className="text-[11px] text-slate-400">
+            Item {info.indexInParent + 1} of {info.siblingCount}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAction('duplicate_element')}
+            className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold disabled:opacity-50"
+          >
+            <CopyPlus className="w-3.5 h-3.5" />
+            {info.inListItem ? 'Add Another Menu / List Item' : 'Add Another Like This'}
+          </button>
+
+          <button
+            type="button"
+            disabled={busy || info.indexInParent === 0}
+            onClick={() => onAction('move_element', { direction: -1 })}
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+          >
+            <ArrowUp className="w-3.5 h-3.5" /> Move Up/Left
+          </button>
+
+          <button
+            type="button"
+            disabled={busy || info.indexInParent >= info.siblingCount - 1}
+            onClick={() => onAction('move_element', { direction: 1 })}
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+          >
+            <ArrowDown className="w-3.5 h-3.5" /> Move Down/Right
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(`Delete this ${label.toLowerCase()}?`)) {
+                onAction('delete_element');
+              }
+            }}
+            className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 text-xs font-medium disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete This Item
+          </button>
+        </div>
+      </div>
+
+      {/* Text & Link Editing */}
+      {info.tagName !== 'img' && (!info.hasChildren || info.tagName === 'a' || info.tagName === 'button') && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-slate-700">Text</label>
+            <button
+              type="button"
+              disabled={aiLoading || busy}
+              onClick={handleAiImprove}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-violet-600 hover:text-violet-700 px-1.5 py-0.5 rounded bg-violet-50"
+            >
+              <Sparkles className="w-3 h-3" />
+              {aiLoading ? 'Thinking...' : 'Improve'}
+            </button>
+          </div>
+          <textarea
+            rows={2}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+          />
+          {info.tagName === 'a' && (
+            <div className="space-y-1.5 pt-1">
+              <label className="block text-xs font-semibold text-slate-700">Where should this link go?</label>
+              <select
+                value={pages.some((p) => p.path === href) ? href : '__custom__'}
+                onChange={(e) => {
+                  if (e.target.value !== '__custom__') setHref(e.target.value);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+              >
+                <option value="__custom__">Custom web address / email / phone</option>
+                {pages.map((p) => (
+                  <option key={p._id} value={p.path}>
+                    Page: {p.title} ({p.path})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={href}
+                onChange={(e) => setHref(e.target.value)}
+                placeholder="https://... or /about"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+              />
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={applyContentChanges}
+            className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50"
+          >
+            Apply Text / Link Change
+          </button>
+        </div>
+      )}
+
+      {/* Image Editing */}
+      {info.tagName === 'img' && (
+        <div className="space-y-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <label className="block text-xs font-semibold text-slate-700">Picture</label>
+          {src ? (
+            <img src={src} alt={alt} className="w-full h-32 object-cover rounded-lg border bg-white" />
+          ) : (
+            <div className="w-full h-24 rounded-lg border border-dashed flex items-center justify-center text-slate-400">
+              <ImageIcon className="w-6 h-6" />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-center py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer hover:bg-slate-100">
+              Upload New
+              <input type="file" accept="image/*" onChange={handleUploadImage} className="hidden" />
+            </label>
+            <button
+              type="button"
+              onClick={openMediaLibrary}
+              className="py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              From Library
+            </button>
+          </div>
+          <input
+            type="text"
+            value={alt}
+            onChange={(e) => setAlt(e.target.value)}
+            placeholder="Describe picture (alt text)"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={applyContentChanges}
+            className="w-full py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+          >
+            Save Picture Description
+          </button>
+        </div>
+      )}
+
+      {/* Colors & Appearance */}
+      <div className="space-y-3 pt-2 border-t border-slate-200">
+        <div className="text-xs font-bold text-slate-700 uppercase tracking-wide">Colors &amp; Style</div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">Text Color</label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="color"
+                value={color || '#000000'}
+                onChange={(e) => {
+                  setColor(e.target.value);
+                  applyStyle({ color: e.target.value });
+                }}
+                className="w-9 h-8 rounded border border-slate-300 cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setColor('');
+                  applyStyle({ color: '' });
+                }}
+                className="p-1.5 rounded border border-slate-200 text-slate-500 hover:bg-slate-50"
+                title="Reset color"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">Background</label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="color"
+                value={bgColor || '#ffffff'}
+                onChange={(e) => {
+                  setBgColor(e.target.value);
+                  applyStyle({ backgroundColor: e.target.value });
+                }}
+                className="w-9 h-8 rounded border border-slate-300 cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setBgColor('');
+                  applyStyle({ backgroundColor: '' });
+                }}
+                className="p-1.5 rounded border border-slate-200 text-slate-500 hover:bg-slate-50"
+                title="Reset background"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="flex justify-between text-[11px] font-medium text-slate-600 mb-1">
+            <span>Text Size</span>
+            <span>{fontSize}px</span>
+          </div>
+          <input
+            type="range"
+            min="11"
+            max="56"
+            value={fontSize}
+            onChange={(e) => setFontSize(Number(e.target.value))}
+            onMouseUp={() => applyStyle({ fontSize: `${fontSize}px` })}
+            onTouchEnd={() => applyStyle({ fontSize: `${fontSize}px` })}
+            className="w-full"
+          />
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">Alignment</label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { key: 'left', Icon: AlignLeft },
+              { key: 'center', Icon: AlignCenter },
+              { key: 'right', Icon: AlignRight }
+            ].map(({ key, Icon }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setTextAlign(key);
+                  applyStyle({ textAlign: key });
+                }}
+                className={`py-1.5 rounded-lg border flex items-center justify-center ${
+                  textAlign === key
+                    ? 'bg-brand-50 border-brand-300 text-brand-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">Spacing (Padding)</label>
+          <div className="grid grid-cols-4 gap-1">
+            {[
+              { label: 'None', val: '0px' },
+              { label: 'Small', val: '8px' },
+              { label: 'Medium', val: '16px' },
+              { label: 'Large', val: '32px' }
+            ].map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => {
+                  setPadding(p.val);
+                  applyStyle({ padding: p.val });
+                }}
+                className={`py-1 rounded-lg border text-[11px] ${
+                  padding === p.val
+                    ? 'bg-brand-50 border-brand-300 text-brand-700 font-semibold'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Insert New Element */}
+      <div className="space-y-2 pt-2 border-t border-slate-200">
+        <div className="text-xs font-bold text-slate-700 uppercase tracking-wide">Add New Item After This</div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {[
+            { type: 'heading', label: 'Heading' },
+            { type: 'paragraph', label: 'Paragraph' },
+            { type: 'button', label: 'Button' },
+            { type: 'image', label: 'Picture' },
+            { type: 'link', label: 'Link' },
+            { type: 'divider', label: 'Line' }
+          ].map((item) => (
+            <button
+              key={item.type}
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('insert_element', { insertType: item.type, position: 'after' })}
+              className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 disabled:opacity-50"
+            >
+              <Plus className="w-3 h-3 text-brand-600" />
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Media Library Picker Modal */}
+      {showMediaPicker && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 space-y-4 max-h-[80vh] flex flex-col">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Choose a Picture</h3>
+              <button
+                type="button"
+                onClick={() => setShowMediaPicker(false)}
+                className="text-xs text-slate-500 hover:text-slate-800"
+              >
+                Close
+              </button>
+            </div>
+            <div className="overflow-y-auto grid grid-cols-3 sm:grid-cols-4 gap-3">
+              {mediaList.map((m) => (
+                <button
+                  key={m._id}
+                  type="button"
+                  onClick={async () => {
+                    const chosen = m.webpUrl || m.url;
+                    setSrc(chosen);
+                    setShowMediaPicker(false);
+                    await onAction('update_element', { updates: { src: chosen } });
+                    addToast('Picture updated!', 'success');
+                  }}
+                  className="border border-slate-200 rounded-xl overflow-hidden hover:border-brand-500 bg-slate-50"
+                >
+                  <img src={m.webpUrl || m.url} alt={m.alt || ''} className="w-full h-24 object-cover" />
+                </button>
+              ))}
+              {mediaList.length === 0 && (
+                <div className="col-span-full text-center text-sm text-slate-400 py-8">
+                  No pictures in library yet. Use &quot;Upload New&quot; instead.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

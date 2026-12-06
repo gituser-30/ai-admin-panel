@@ -13,6 +13,9 @@ import {
 import { hasPermission, PERMISSIONS } from '../config/permissions.js';
 import { sanitizeRichText } from '../services/security/sanitizeHtml.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
+import { templatizeBlock } from '../services/clone/06-templatizer.js';
+import { applyDomAction } from '../services/editor/domOperations.js';
+import { SECTION_TEMPLATES } from '../services/editor/sectionTemplates.js';
 
 const router = Router();
 router.use(authenticate);
@@ -32,6 +35,91 @@ async function assertBlockDepartmentScope(user, block) {
     throw new AppError('You do not have access to this department section', 403, 'FORBIDDEN');
   }
 }
+
+router.get(
+  '/section-templates',
+  asyncHandler(async (_req, res) => {
+    res.json({
+      templates: SECTION_TEMPLATES.map(({ key, name, type, description }) => ({
+        key,
+        name,
+        type,
+        description
+      }))
+    });
+  })
+);
+
+router.post(
+  '/blocks',
+  asyncHandler(async (req, res) => {
+    const { siteId, pageId, templateKey, name, insertIndex } = req.body;
+    if (!siteId || !templateKey) {
+      throw new AppError('siteId and templateKey are required', 400, 'BAD_REQUEST');
+    }
+
+    const tpl = SECTION_TEMPLATES.find((t) => t.key === templateKey);
+    if (!tpl) {
+      throw new AppError('Section template not found', 404, 'TEMPLATE_NOT_FOUND');
+    }
+
+    const sectionName = name || tpl.name;
+    const { template, schema, content } = templatizeBlock(tpl.html, sectionName);
+
+    const block = await Block.create({
+      siteId,
+      type: tpl.type,
+      name: sectionName,
+      template,
+      schema,
+      content,
+      isGlobal: false,
+      locked: false,
+      version: 1
+    });
+
+    if (pageId) {
+      const page = await Page.findById(pageId);
+      if (page) {
+        const idx = typeof insertIndex === 'number' && insertIndex >= 0 && insertIndex <= page.blockIds.length
+          ? insertIndex
+          : page.blockIds.length;
+        page.blockIds.splice(idx, 0, block._id);
+        await page.save();
+        invalidateSiteCache(page.siteId);
+      }
+    }
+
+    res.status(201).json({ block });
+  })
+);
+
+router.post(
+  '/blocks/:id/dom-action',
+  asyncHandler(async (req, res) => {
+    const block = await Block.findById(req.params.id);
+    if (!block) throw new AppError('Section not found', 404, 'BLOCK_NOT_FOUND');
+
+    const { template, schema, content } = applyDomAction(block, req.body);
+    block.template = template;
+    block.schema = schema;
+    block.content = content;
+    block.version += 1;
+    await block.save();
+
+    await Version.create({
+      siteId: block.siteId,
+      entityType: 'block',
+      entityId: block._id,
+      snapshot: block.toObject(),
+      note: `Visual edit (${req.body.action}) on "${block.name}"`,
+      createdBy: req.user._id
+    });
+
+    invalidateSiteCache(block.siteId);
+    res.json({ block });
+  })
+);
 
 router.get(
   '/blocks/:id',
@@ -121,6 +209,97 @@ router.post(
     });
 
     res.status(201).json({ block: copy });
+  })
+);
+
+router.get(
+  '/section-templates',
+  asyncHandler(async (_req, res) => {
+    res.json({
+      templates: SECTION_TEMPLATES.map(({ key, name, type, description }) => ({
+        key,
+        name,
+        type,
+        description
+      }))
+    });
+  })
+);
+
+router.post(
+  '/blocks',
+  asyncHandler(async (req, res) => {
+    const { siteId, pageId, templateKey, insertIndex } = req.body;
+    const tpl = SECTION_TEMPLATES.find((t) => t.key === templateKey);
+    if (!tpl) {
+      throw new AppError('Section template not found', 404, 'TEMPLATE_NOT_FOUND');
+    }
+
+    const { template, schema, content } = templatizeBlock(tpl.html, tpl.name);
+    const block = await Block.create({
+      siteId,
+      type: tpl.type,
+      name: tpl.name,
+      template,
+      schema,
+      content,
+      isGlobal: false,
+      locked: false,
+      version: 1
+    });
+
+    if (pageId) {
+      const page = await Page.findById(pageId);
+      if (page) {
+        const ids = [...page.blockIds];
+        if (typeof insertIndex === 'number' && insertIndex >= 0 && insertIndex <= ids.length) {
+          ids.splice(insertIndex, 0, block._id);
+        } else {
+          ids.push(block._id);
+        }
+        page.blockIds = ids;
+        await page.save();
+      }
+    }
+
+    await Version.create({
+      siteId: block.siteId,
+      entityType: 'block',
+      entityId: block._id,
+      snapshot: block.toObject(),
+      note: `Added new section "${block.name}"`,
+      createdBy: req.user._id
+    });
+
+    invalidateSiteCache(block.siteId);
+    res.status(201).json({ block });
+  })
+);
+
+router.post(
+  '/blocks/:id/dom-action',
+  asyncHandler(async (req, res) => {
+    const block = await Block.findById(req.params.id);
+    if (!block) throw new AppError('Section not found', 404, 'BLOCK_NOT_FOUND');
+
+    const { template, schema, content } = applyDomAction(block, req.body);
+    block.template = template;
+    block.schema = schema;
+    block.content = content;
+    block.version += 1;
+    await block.save();
+
+    await Version.create({
+      siteId: block.siteId,
+      entityType: 'block',
+      entityId: block._id,
+      snapshot: block.toObject(),
+      note: `Visual edit on "${block.name}" (${req.body.action})`,
+      createdBy: req.user._id
+    });
+
+    invalidateSiteCache(block.siteId);
+    res.json({ block });
   })
 );
 
