@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import { UserPlus, Trash2 } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
@@ -23,6 +23,7 @@ export function Users() {
   const addToast = useToastStore((s) => s.addToast);
 
   const canCreate = hasPermission(user, 'users:create');
+  const canDelete = hasPermission(user, 'users:update');
   const showDepartmentSelect = isDepartmentScopedRole(role);
 
   const load = async () => {
@@ -63,6 +64,17 @@ export function Users() {
       load();
     } catch (err) {
       addToast(err.response?.data?.error?.message || 'Could not add team member', 'error');
+    }
+  };
+
+  const handleDelete = async (u) => {
+    if (!window.confirm(`Delete team member "${u.name}" (${u.email})?`)) return;
+    try {
+      await api.delete(`/users/${u._id}`);
+      addToast('Team member deleted', 'info');
+      load();
+    } catch (err) {
+      addToast(err.response?.data?.error?.message || 'Could not delete team member', 'error');
     }
   };
 
@@ -157,6 +169,15 @@ export function Users() {
               <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
                 {ROLE_LABELS[u.role] || u.role}
               </span>
+              {canDelete && u._id !== user?._id && (u.role !== 'superadmin' || user?.role === 'superadmin') && (
+                <button
+                  onClick={() => handleDelete(u)}
+                  title="Delete team member"
+                  className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         ))}

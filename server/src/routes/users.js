@@ -162,4 +162,24 @@ router.patch(
   })
 );
 
+router.delete(
+  '/:id',
+  requirePermission(PERMISSIONS.USERS_UPDATE),
+  asyncHandler(async (req, res) => {
+    if (req.params.id === req.user._id.toString()) {
+      throw new AppError('You cannot delete your own account', 400, 'CANNOT_DELETE_SELF');
+    }
+
+    const target = await User.findById(req.params.id);
+    if (!target) throw new AppError('Team member not found', 404, 'USER_NOT_FOUND');
+
+    if (target.role === 'superadmin' && req.user.role !== 'superadmin') {
+      throw new AppError('Only superadmins can delete superadmin accounts', 403, 'FORBIDDEN');
+    }
+
+    await User.findByIdAndDelete(req.params.id);
+    res.json({ message: 'Team member deleted' });
+  })
+);
+
 export default router;
