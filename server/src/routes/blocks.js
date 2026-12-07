@@ -13,6 +13,7 @@ import {
 import { hasPermission, PERMISSIONS } from '../config/permissions.js';
 import { sanitizeRichText } from '../services/security/sanitizeHtml.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
+import { logAudit } from '../utils/audit.js';
 import { templatizeBlock } from '../services/clone/06-templatizer.js';
 import { applyDomAction } from '../services/editor/domOperations.js';
 import { SECTION_TEMPLATES } from '../services/editor/sectionTemplates.js';
@@ -117,6 +118,7 @@ router.post(
     });
 
     invalidateSiteCache(block.siteId);
+    await logAudit({ userId: req.user._id, siteId: block.siteId, action: 'block.update', entityType: 'block', entityId: block._id, details: { name: block.name }, ip: req.ip });
     res.json({ block });
   })
 );
@@ -185,6 +187,7 @@ router.patch(
     });
 
     invalidateSiteCache(block.siteId);
+    await logAudit({ userId: req.user._id, siteId: block.siteId, action: 'block.update', entityType: 'block', entityId: block._id, details: { name: block.name }, ip: req.ip });
     res.json({ block });
   })
 );
@@ -208,6 +211,7 @@ router.post(
       version: 1
     });
 
+    await logAudit({ userId: req.user._id, siteId: copy.siteId, action: 'block.duplicate', entityType: 'block', entityId: copy._id, details: { sourceBlockId: orig._id }, ip: req.ip });
     res.status(201).json({ block: copy });
   })
 );
@@ -299,6 +303,7 @@ router.post(
     });
 
     invalidateSiteCache(block.siteId);
+    await logAudit({ userId: req.user._id, siteId: block.siteId, action: 'block.update', entityType: 'block', entityId: block._id, details: { name: block.name }, ip: req.ip });
     res.json({ block });
   })
 );

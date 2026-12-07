@@ -26,16 +26,18 @@ export function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50 p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-xl bg-brand-600 text-white flex items-center justify-center font-bold text-xl">
-            S
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50 via-slate-50 to-violet-50 p-4">
+      <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200/80 p-8">
+        <div className="flex flex-col items-center text-center mb-7">
+          <div className="p-3 rounded-2xl bg-gradient-to-b from-slate-50 to-white border border-slate-100 shadow-sm mb-4">
+            <img
+              src="https://www.nktt.edu.in/common/assets/img/logo-wide1.png"
+              alt="NKTT College Logo"
+              className="h-28 w-auto max-w-[240px] object-contain mx-auto"
+            />
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">SiteClone Studio</h1>
-            <p className="text-sm text-slate-500">Sign in to manage your websites</p>
-          </div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">NKTT CMS</h1>
+          <p className="text-sm text-slate-500 mt-1">Sign in to manage your college website</p>
         </div>
 
         {error && (
@@ -78,7 +80,7 @@ export function Login() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl transition-colors"
+            className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl shadow-sm transition-all"
           >
             {submitting ? 'Signing in...' : 'Sign in'}
             <ArrowRight className="w-4 h-4" />

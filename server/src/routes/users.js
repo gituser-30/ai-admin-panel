@@ -12,6 +12,7 @@ import {
   NKTT_ROLES,
   PERMISSIONS
 } from '../config/permissions.js';
+import { logAudit } from '../utils/audit.js';
 
 const ASSIGNABLE_ROLES = ['admin', 'editor', ...NKTT_ROLES];
 
@@ -98,6 +99,8 @@ router.post(
       ...(req.body.permissionOverrides ? { permissionOverrides: req.body.permissionOverrides } : {})
     });
 
+    await logAudit({ userId: req.user._id, action: 'user.create', entityType: 'user', entityId: user._id, details: { email: user.email, role: user.role }, ip: req.ip });
+
     res.status(201).json({
       user: {
         _id: user._id,
@@ -158,6 +161,7 @@ router.patch(
     }
 
     const user = await User.findByIdAndUpdate(req.params.id, update, { new: true }).select('-passwordHash -resetTokenHash');
+    await logAudit({ userId: req.user._id, action: 'user.update', entityType: 'user', entityId: user._id, details: { fields: Object.keys(update) }, ip: req.ip });
     res.json({ user });
   })
 );
@@ -178,6 +182,7 @@ router.delete(
     }
 
     await User.findByIdAndDelete(req.params.id);
+    await logAudit({ userId: req.user._id, action: 'user.delete', entityType: 'user', entityId: target._id, details: { email: target.email, role: target.role }, ip: req.ip });
     res.json({ message: 'Team member deleted' });
   })
 );

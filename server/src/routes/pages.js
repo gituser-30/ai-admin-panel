@@ -174,6 +174,7 @@ router.patch(
 
     await page.save();
     invalidateSiteCache(page.siteId);
+    await logAudit({ userId: req.user._id, siteId: page.siteId, action: 'page.update', entityType: 'page', entityId: page._id, details: { title: page.title }, ip: req.ip });
     res.json({ page });
   })
 );
@@ -288,6 +289,7 @@ router.post(
     await page.save();
 
     invalidateSiteCache(page.siteId);
+    await logAudit({ userId: req.user._id, siteId: page.siteId, action: 'page.publish', entityType: 'page', entityId: page._id, details: { title: page.title }, ip: req.ip });
     res.json({ page, version });
   })
 );
