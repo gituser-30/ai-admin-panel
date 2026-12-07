@@ -1,6 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Edit3, Copy, Trash2, ExternalLink, Globe, EyeOff, Send, RefreshCw } from 'lucide-react';
+import {
+  Plus,
+  Edit3,
+  Copy,
+  Trash2,
+  ExternalLink,
+  Globe,
+  EyeOff,
+  Send,
+  RefreshCw,
+  Search
+} from 'lucide-react';
 import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
@@ -10,6 +21,7 @@ export function PagesList() {
   const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
   const canCreate = hasPermission(user, 'pages:create');
+  const [searchQuery, setSearchQuery] = useState('');
   const canUpdate = hasPermission(user, 'pages:update');
   const canPublish = hasPermission(user, 'pages:publish');
   const canDuplicate = hasPermission(user, 'pages:duplicate');
@@ -39,6 +51,16 @@ export function PagesList() {
       setLoading(false);
     }
   };
+
+  const filteredPages = pages.filter((page) => {
+    const query = searchQuery.toLowerCase().trim();
+
+    return (
+      page.title?.toLowerCase().includes(query) ||
+      page.path?.toLowerCase().includes(query) ||
+      page.originalUrl?.toLowerCase().includes(query)
+    );
+  });
 
   useEffect(() => {
     loadPages();
@@ -297,12 +319,26 @@ export function PagesList() {
           </div>
         </form>
       )}
+      <div className="relative">
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
 
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search pages by name or URL..."
+          className="w-full pl-12 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+        />
+      </div>
       <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
         {loading ? (
           <div className="p-8 text-center text-slate-500 text-sm">Loading pages...</div>
-        ) : pages.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 text-sm">No pages yet.</div>
+        ) : filteredPages.length === 0 ? (
+          <div className="p-8 text-center text-slate-500 text-sm">
+            {searchQuery
+              ? `No pages found matching "${searchQuery}"`
+              : 'No pages yet.'}
+          </div>
         ) : (
           <table className="w-full text-left border-collapse">
             <thead>
@@ -314,7 +350,7 @@ export function PagesList() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {pages.map((p) => (
+              {filteredPages.map((p) => (
                 <tr key={p._id} className="hover:bg-slate-50/70">
                   <td className="py-3.5 px-4 font-semibold text-slate-900 max-w-xs break-words">{p.title}</td>
                   <td className="py-3.5 px-4 text-slate-500 max-w-xs">
@@ -324,11 +360,10 @@ export function PagesList() {
                   <td className="py-3.5 px-4">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                          p.status === 'published'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-amber-50 text-amber-700'
-                        }`}
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${p.status === 'published'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-700'
+                          }`}
                       >
                         {p.status === 'published' ? 'Live' : 'Draft'}
                       </span>
