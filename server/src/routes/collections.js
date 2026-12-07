@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Collection } from '../models/Collection.js';
 import { CollectionItem } from '../models/CollectionItem.js';
+import { Page } from '../models/Page.js';
+import { Block } from '../models/Block.js';
 import { asyncHandler, AppError } from '../middleware/error.js';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -14,6 +16,8 @@ import {
 } from '../middleware/permissions.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
+import { templatizeBlock } from '../services/clone/06-templatizer.js';
+import { renderCollectionHtml, syncCollectionBlock } from '../services/editor/collectionSync.js';
 
 const router = Router();
 router.use(authenticate);
@@ -85,6 +89,64 @@ router.post(
   })
 );
 
+router.patch(
+  '/collections/:id',
+  requirePermission(PERMISSIONS.COLLECTIONS_CREATE),
+  asyncHandler(async (req, res) => {
+    const col = await loadScopedCollection(req.params.id, req.user);
+    if (req.body.name !== undefined) col.name = String(req.body.name).trim();
+    if (req.body.fields !== undefined) col.fields = req.body.fields;
+    await col.save();
+    await syncCollectionBlock(col._id);
+    res.json({ collection: col });
+  })
+);
+
+router.post(
+  '/collections/:id/add-to-page',
+  requirePermission(PERMISSIONS.COLLECTIONS_CREATE),
+  asyncHandler(async (req, res) => {
+    const col = await loadScopedCollection(req.params.id, req.user);
+    const { pageId, layout = 'cards' } = req.body;
+    if (!pageId) throw new AppError('Please choose a page', 400, 'BAD_REQUEST');
+
+    const page = await Page.findOne({ _id: pageId, siteId: col.siteId, deletedAt: null });
+    if (!page) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+
+    const items = await CollectionItem.find({
+      collectionId: col._id,
+      deletedAt: null,
+      status: 'published'
+    })
+      .sort({ order: 1, createdAt: -1 })
+      .lean();
+
+    const html = renderCollectionHtml(col, items, layout);
+    const { template, schema, content } = templatizeBlock(html, col.name);
+
+    const block = await Block.create({
+      siteId: col.siteId,
+      type: 'collection-list',
+      name: col.name,
+      template,
+      schema,
+      content,
+      isGlobal: false,
+      locked: false,
+      version: 1
+    });
+
+    col.listTemplateBlockId = block._id;
+    await col.save();
+
+    page.blockIds.push(block._id);
+    await page.save();
+    invalidateSiteCache(col.siteId);
+
+    res.status(201).json({ block, page });
+  })
+);
+
 router.delete(
   '/collections/:id',
   requirePermission(PERMISSIONS.COLLECTIONS_DELETE),
@@ -131,6 +193,7 @@ router.post(
       order: count
     });
 
+    await syncCollectionBlock(col._id);
     invalidateSiteCache(col.siteId);
     res.status(201).json({ item });
   })
@@ -151,6 +214,7 @@ router.patch(
       { new: true }
     );
     if (!item) throw new AppError('Item not found', 404, 'ITEM_NOT_FOUND');
+    await syncCollectionBlock(col._id);
     invalidateSiteCache(item.siteId);
     res.json({ item });
   })
@@ -167,6 +231,7 @@ router.delete(
       { new: true }
     );
     if (!item) throw new AppError('Item not found', 404, 'ITEM_NOT_FOUND');
+    await syncCollectionBlock(col._id);
     invalidateSiteCache(item.siteId);
     res.json({ message: 'Item deleted' });
   })
@@ -183,6 +248,7 @@ router.post(
         CollectionItem.findOneAndUpdate({ _id: id, collectionId: col._id }, { order: idx })
       )
     );
+    await syncCollectionBlock(col._id);
     invalidateSiteCache(col.siteId);
     res.json({ ok: true });
   })

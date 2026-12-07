@@ -1,25 +1,68 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2, Layers } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  Layers,
+  Edit2,
+  ArrowUp,
+  ArrowDown,
+  Globe,
+  EyeOff,
+  Check,
+  X,
+  LayoutGrid,
+  Upload
+} from 'lucide-react';
 import { api } from '../api/client';
-import { useSiteStore } from '../store/authStore';
+import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
+import { hasPermission } from '../utils/permissions';
+
+const EMPTY_ITEM = { title: '', description: '', date: '', url: '', image: '' };
 
 export function Collections() {
+  const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
+  const addToast = useToastStore((s) => s.addToast);
+
+  const canCreateList = hasPermission(user, 'collections:create');
+  const canDeleteList = hasPermission(user, 'collections:delete');
+  const canCreateItem = hasPermission(user, 'collection_items:create');
+  const canUpdateItem = hasPermission(user, 'collection_items:update');
+  const canDeleteItem = hasPermission(user, 'collection_items:delete');
+
   const [collections, setCollections] = useState([]);
   const [selected, setSelected] = useState(null);
   const [items, setItems] = useState([]);
-  const [newTitle, setNewTitle] = useState('');
-  const [newDesc, setNewDesc] = useState('');
+  const [pages, setPages] = useState([]);
+
   const [newColName, setNewColName] = useState('');
-  const addToast = useToastStore((s) => s.addToast);
+  const [newItem, setNewItem] = useState(EMPTY_ITEM);
+
+  const [editingItemId, setEditingItemId] = useState(null);
+  const [editItemData, setEditItemData] = useState(EMPTY_ITEM);
+
+  const [showPlaceModal, setShowPlaceModal] = useState(false);
+  const [targetPageId, setTargetPageId] = useState('');
+  const [targetLayout, setTargetLayout] = useState('cards');
 
   const loadCollections = async () => {
     if (!currentSite) return;
-    const { data } = await api.get(`/sites/${currentSite._id}/collections`);
-    setCollections(data.collections || []);
-    if (data.collections?.length && !selected) {
-      setSelected(data.collections[0]);
+    const [colRes, pagesRes] = await Promise.all([
+      api.get(`/sites/${currentSite._id}/collections`),
+      api.get(`/sites/${currentSite._id}/pages`)
+    ]);
+    const list = colRes.data.collections || [];
+    setCollections(list);
+    setPages(pagesRes.data.pages || []);
+    if (pagesRes.data.pages?.length && !targetPageId) {
+      setTargetPageId(pagesRes.data.pages[0]._id);
+    }
+    if (list.length > 0) {
+      const stillExists = list.find((c) => c._id === selected?._id);
+      setSelected(stillExists || list[0]);
+    } else {
+      setSelected(null);
     }
   };
 
@@ -40,116 +83,398 @@ export function Collections() {
   const handleCreateCollection = async (e) => {
     e.preventDefault();
     if (!newColName.trim()) return;
-    const { data } = await api.post(`/sites/${currentSite._id}/collections`, { name: newColName });
+    const { data } = await api.post(`/sites/${currentSite._id}/collections`, { name: newColName.trim() });
     setNewColName('');
     await loadCollections();
     setSelected(data.collection);
     addToast('New list created!', 'success');
   };
 
+  const handleDeleteCollection = async (col) => {
+    if (!window.confirm(`Delete list "${col.name}" and all its items?`)) return;
+    await api.delete(`/collections/${col._id}`);
+    addToast('List deleted', 'info');
+    loadCollections();
+  };
+
+  const handleUploadImage = async (file, setter) => {
+    if (!file || !currentSite) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const { data } = await api.post(`/sites/${currentSite._id}/media`, formData);
+      setter((prev) => ({ ...prev, image: data.media.webpUrl || data.media.url }));
+      addToast('Picture uploaded!', 'success');
+    } catch {
+      addToast('Upload failed', 'error');
+    }
+  };
+
   const handleAddItem = async (e) => {
     e.preventDefault();
-    if (!selected || !newTitle.trim()) return;
-    await api.post(`/collections/${selected._id}/items`, {
-      data: { title: newTitle, description: newDesc }
-    });
-    setNewTitle('');
-    setNewDesc('');
+    if (!selected || !newItem.title.trim()) return;
+    await api.post(`/collections/${selected._id}/items`, { data: newItem });
+    setNewItem(EMPTY_ITEM);
     addToast('Item added!', 'success');
+    await Promise.all([loadItems(selected._id), loadCollections()]);
+  };
+
+  const handleSaveEdit = async (itemId) => {
+    await api.patch(`/collections/${selected._id}/items/${itemId}`, { data: editItemData });
+    setEditingItemId(null);
+    addToast('Item updated!', 'success');
     loadItems(selected._id);
+  };
+
+  const handleToggleStatus = async (item) => {
+    const nextStatus = item.status === 'published' ? 'draft' : 'published';
+    await api.patch(`/collections/${selected._id}/items/${item._id}`, { status: nextStatus });
+    addToast(nextStatus === 'published' ? 'Item is now Live' : 'Item hidden (Draft)', 'info');
+    loadItems(selected._id);
+  };
+
+  const handleMoveItem = async (idx, dir) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= items.length) return;
+    const reordered = [...items];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(nextIdx, 0, moved);
+    setItems(reordered);
+    await api.post(`/collections/${selected._id}/items/reorder`, {
+      itemIds: reordered.map((i) => i._id)
+    });
   };
 
   const handleDeleteItem = async (itemId) => {
     await api.delete(`/collections/${selected._id}/items/${itemId}`);
     addToast('Item removed', 'info');
-    loadItems(selected._id);
+    await Promise.all([loadItems(selected._id), loadCollections()]);
+  };
+
+  const handlePlaceOnPage = async (e) => {
+    e.preventDefault();
+    if (!selected || !targetPageId) return;
+    await api.post(`/collections/${selected._id}/add-to-page`, {
+      pageId: targetPageId,
+      layout: targetLayout
+    });
+    setShowPlaceModal(false);
+    addToast(`"${selected.name}" added to page! Future edits will auto-update it.`, 'success');
   };
 
   if (!currentSite) return <div className="text-slate-500">Select a website first.</div>;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Lists & Items</h1>
-        <p className="text-sm text-slate-500">Manage repeating content like News, Events, Team Members, or Products.</p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Lists &amp; Items</h1>
+          <p className="text-sm text-slate-500">
+            Manage repeating content (News, Notices, Faculty, Events, Products) and place them on any page.
+          </p>
+        </div>
+        {selected && canCreateList && (
+          <button
+            type="button"
+            onClick={() => setShowPlaceModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
+          >
+            <LayoutGrid className="w-4 h-4" />
+            Place List on a Page
+          </button>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left: Lists */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
           <div className="font-bold text-sm text-slate-800">Your Lists</div>
           <div className="space-y-1">
-            {collections.map((c) => (
-              <button
-                key={c._id}
-                onClick={() => setSelected(c)}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium flex items-center justify-between ${
-                  selected?._id === c._id ? 'bg-brand-50 text-brand-700' : 'hover:bg-slate-50 text-slate-700'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <Layers className="w-4 h-4" />
-                  {c.name}
-                </span>
-                <span className="text-xs text-slate-400">{c.itemCount ?? 0}</span>
-              </button>
-            ))}
+            {collections.length === 0 ? (
+              <div className="text-xs text-slate-400 py-4 text-center">No lists yet. Create one below.</div>
+            ) : (
+              collections.map((c) => (
+                <div
+                  key={c._id}
+                  onClick={() => setSelected(c)}
+                  className={`group w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium flex items-center justify-between cursor-pointer ${
+                    selected?._id === c._id ? 'bg-brand-50 text-brand-700' : 'hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Layers className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{c.name}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-slate-400">{c.itemCount ?? 0}</span>
+                    {canDeleteList && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteCollection(c);
+                        }}
+                        className="opacity-0 group-hover:opacity-100 p-1 rounded text-rose-500 hover:bg-rose-50"
+                        title="Delete list"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
 
-          <form onSubmit={handleCreateCollection} className="pt-3 border-t border-slate-200 flex gap-2">
-            <input
-              value={newColName}
-              onChange={(e) => setNewColName(e.target.value)}
-              placeholder="New list name..."
-              className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs"
-            />
-            <button type="submit" className="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold">
-              Add
-            </button>
-          </form>
+          {canCreateList && (
+            <form onSubmit={handleCreateCollection} className="pt-3 border-t border-slate-200 flex gap-2">
+              <input
+                value={newColName}
+                onChange={(e) => setNewColName(e.target.value)}
+                placeholder="New list name (e.g. Notices)"
+                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs"
+              />
+              <button type="submit" className="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold">
+                Add
+              </button>
+            </form>
+          )}
         </div>
 
-        <div className="md:col-span-2 space-y-4">
+        {/* Right: Items */}
+        <div className="lg:col-span-2 space-y-4">
           {selected ? (
             <>
-              <form onSubmit={handleAddItem} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-                <div className="font-bold text-sm text-slate-900">Add Item to {selected.name}</div>
-                <input
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Title"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                />
-                <textarea
-                  rows={2}
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  placeholder="Short description"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold"
-                >
-                  <Plus className="w-4 h-4" /> Add Item
-                </button>
-              </form>
+              {canCreateItem && (
+                <form onSubmit={handleAddItem} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+                  <div className="font-bold text-sm text-slate-900">Add Item to {selected.name}</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      required
+                      value={newItem.title}
+                      onChange={(e) => setNewItem((p) => ({ ...p, title: e.target.value }))}
+                      placeholder="Title (required)"
+                      className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                    <input
+                      value={newItem.date}
+                      onChange={(e) => setNewItem((p) => ({ ...p, date: e.target.value }))}
+                      placeholder="Date or label (optional, e.g. Dec 2026)"
+                      className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={newItem.description}
+                    onChange={(e) => setNewItem((p) => ({ ...p, description: e.target.value }))}
+                    placeholder="Short description"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      value={newItem.url}
+                      onChange={(e) => setNewItem((p) => ({ ...p, url: e.target.value }))}
+                      placeholder="Link URL (optional, e.g. /notices)"
+                      className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={newItem.image}
+                        onChange={(e) => setNewItem((p) => ({ ...p, image: e.target.value }))}
+                        placeholder="Picture URL (or upload →)"
+                        className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
+                      <label className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-medium cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => handleUploadImage(e.target.files?.[0], setNewItem)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+                  >
+                    <Plus className="w-4 h-4" /> Add Item
+                  </button>
+                </form>
+              )}
 
               <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
                 {items.length === 0 ? (
-                  <div className="p-6 text-center text-sm text-slate-400">No items in this list yet.</div>
+                  <div className="p-8 text-center text-sm text-slate-400">No items in this list yet.</div>
                 ) : (
-                  items.map((item) => (
-                    <div key={item._id} className="p-4 flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-semibold text-slate-900 text-sm">{item.data?.title || item.slug}</div>
-                        {item.data?.description && (
-                          <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">{item.data.description}</div>
-                        )}
-                      </div>
-                      <button onClick={() => handleDeleteItem(item._id)} className="text-slate-400 hover:text-rose-600">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                  items.map((item, idx) => (
+                    <div key={item._id} className="p-4">
+                      {editingItemId === item._id ? (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              value={editItemData.title}
+                              onChange={(e) => setEditItemData((p) => ({ ...p, title: e.target.value }))}
+                              placeholder="Title"
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                            />
+                            <input
+                              value={editItemData.date}
+                              onChange={(e) => setEditItemData((p) => ({ ...p, date: e.target.value }))}
+                              placeholder="Date / label"
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                            />
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={editItemData.description}
+                            onChange={(e) => setEditItemData((p) => ({ ...p, description: e.target.value }))}
+                            placeholder="Description"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                          />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              value={editItemData.url}
+                              onChange={(e) => setEditItemData((p) => ({ ...p, url: e.target.value }))}
+                              placeholder="Link URL"
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                            />
+                            <div className="flex items-center gap-2">
+                              <input
+                                value={editItemData.image}
+                                onChange={(e) => setEditItemData((p) => ({ ...p, image: e.target.value }))}
+                                placeholder="Picture URL"
+                                className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                              />
+                              <label className="px-2.5 py-1.5 rounded-lg border bg-slate-50 text-xs cursor-pointer">
+                                Upload
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => handleUploadImage(e.target.files?.[0], setEditItemData)}
+                                />
+                              </label>
+                            </div>
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingItemId(null)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs"
+                            >
+                              <X className="w-3.5 h-3.5" /> Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(item._id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold"
+                            >
+                              <Check className="w-3.5 h-3.5" /> Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex items-start gap-3 min-w-0">
+                            {item.data?.image && (
+                              <img
+                                src={item.data.image}
+                                alt=""
+                                className="w-12 h-12 rounded-lg object-cover border shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-slate-900 text-sm truncate">
+                                  {item.data?.title || item.slug}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    item.status === 'published'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-amber-50 text-amber-700'
+                                  }`}
+                                >
+                                  {item.status === 'published' ? 'Live' : 'Draft'}
+                                </span>
+                              </div>
+                              {item.data?.description && (
+                                <div className="text-xs text-slate-500 mt-0.5 line-clamp-2">{item.data.description}</div>
+                              )}
+                              <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap gap-3">
+                                {item.data?.date && <span>{item.data.date}</span>}
+                                {item.data?.url && <span>{item.data.url}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {canUpdateItem && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveItem(idx, -1)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                                  title="Move up"
+                                >
+                                  <ArrowUp className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx >= items.length - 1}
+                                  onClick={() => handleMoveItem(idx, 1)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                                  title="Move down"
+                                >
+                                  <ArrowDown className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStatus(item)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                                  title={item.status === 'published' ? 'Hide (set Draft)' : 'Publish Live'}
+                                >
+                                  {item.status === 'published' ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Globe className="w-4 h-4" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingItemId(item._id);
+                                    setEditItemData({
+                                      title: item.data?.title || '',
+                                      description: item.data?.description || '',
+                                      date: item.data?.date || '',
+                                      url: item.data?.url || '',
+                                      image: item.data?.image || ''
+                                    });
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                                  title="Edit item"
+                                >
+                                  <Edit2 className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
+                            {canDeleteItem && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteItem(item._id)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                title="Delete item"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -162,6 +487,52 @@ export function Collections() {
           )}
         </div>
       </div>
+
+      {/* Place List on a Page Modal */}
+      {showPlaceModal && selected && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={handlePlaceOnPage} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">Place &quot;{selected.name}&quot; on a Page</h3>
+              <button type="button" onClick={() => setShowPlaceModal(false)} className="text-sm text-slate-500">
+                Close
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Choose Page</label>
+              <select
+                value={targetPageId}
+                onChange={(e) => setTargetPageId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+              >
+                {pages.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.title} ({p.path})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Display Style</label>
+              <select
+                value={targetLayout}
+                onChange={(e) => setTargetLayout(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+              >
+                <option value="cards">Cards Grid (with pictures)</option>
+                <option value="list">Clean List (stacked rows)</option>
+                <option value="table">Notice / Data Table</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+            >
+              Add to Page
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

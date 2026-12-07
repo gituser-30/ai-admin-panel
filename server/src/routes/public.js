@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import nodemailer from 'nodemailer';
 import { Site } from '../models/Site.js';
 import { Page } from '../models/Page.js';
 import { Redirect } from '../models/Redirect.js';
@@ -39,6 +40,27 @@ publicApiRouter.post(
       ip: req.ip,
       userAgent: req.headers['user-agent'] || ''
     });
+
+    // Send email notification if SMTP & emailTo are configured
+    if (env.SMTP_HOST && Array.isArray(form.emailTo) && form.emailTo.length > 0) {
+      const transporter = nodemailer.createTransport({
+        host: env.SMTP_HOST,
+        port: env.SMTP_PORT || 587,
+        secure: Number(env.SMTP_PORT) === 465,
+        auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined
+      });
+      const bodyLines = Object.entries(cleanData)
+        .map(([k, v]) => `${k}: ${String(v)}`)
+        .join('\n');
+      transporter
+        .sendMail({
+          from: env.SMTP_FROM || 'noreply@example.com',
+          to: form.emailTo.join(', '),
+          subject: `New submission: ${form.name}`,
+          text: `A visitor submitted "${form.name}":\n\n${bodyLines}`
+        })
+        .catch(() => {});
+    }
 
     if (req.headers.accept?.includes('application/json')) {
       return res.json({ ok: true, message: form.successMessage });

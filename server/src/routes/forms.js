@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { FormDef } from '../models/FormDef.js';
 import { FormSubmission } from '../models/FormSubmission.js';
+import { Page } from '../models/Page.js';
+import { Block } from '../models/Block.js';
 import { asyncHandler, AppError } from '../middleware/error.js';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -14,6 +16,8 @@ import {
 } from '../middleware/permissions.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { sanitizeCsvCell } from '../utils/security.js';
+import { invalidateSiteCache } from '../services/renderer/renderPage.js';
+import { templatizeBlock } from '../services/clone/06-templatizer.js';
 
 const router = Router();
 router.use(authenticate);
@@ -95,6 +99,88 @@ router.patch(
   })
 );
 
+router.delete(
+  '/forms/:id',
+  requirePermission(PERMISSIONS.FORMS_WRITE),
+  asyncHandler(async (req, res) => {
+    const existing = await loadScopedForm(req.params.id, req.user);
+    await FormDef.findByIdAndDelete(existing._id);
+    await FormSubmission.deleteMany({ formId: existing._id });
+    res.json({ message: 'Form deleted' });
+  })
+);
+
+router.post(
+  '/forms/:id/add-to-page',
+  requirePermission(PERMISSIONS.FORMS_WRITE),
+  asyncHandler(async (req, res) => {
+    const form = await loadScopedForm(req.params.id, req.user);
+    const { pageId } = req.body;
+    if (!pageId) throw new AppError('Please choose a page', 400, 'BAD_REQUEST');
+
+    const page = await Page.findOne({ _id: pageId, siteId: form.siteId, deletedAt: null });
+    if (!page) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+
+    const fields = form.fields?.length
+      ? form.fields
+      : [
+          { name: 'name', label: 'Your Name', type: 'text', required: true },
+          { name: 'email', label: 'Email Address', type: 'email', required: true },
+          { name: 'message', label: 'Message', type: 'textarea', required: true }
+        ];
+
+    const fieldsHtml = fields
+      .map((f) => {
+        const reqAttr = f.required ? ' required' : '';
+        if (f.type === 'textarea') {
+          return `<div style="margin-bottom: 14px;">
+            <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #334155;">${f.label}</label>
+            <textarea name="${f.name}" rows="4"${reqAttr} style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;"></textarea>
+          </div>`;
+        }
+        return `<div style="margin-bottom: 14px;">
+          <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #334155;">${f.label}</label>
+          <input type="${f.type || 'text'}" name="${f.name}"${reqAttr} style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
+        </div>`;
+      })
+      .join('\n');
+
+    const honeypotHtml = form.honeypot
+      ? '<input type="text" name="_hp_field" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true" />'
+      : '';
+
+    const html = `<section style="padding: 48px 20px; background-color: #f8fafc;">
+  <div style="max-width: 640px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px;">
+    <h2 style="font-size: 24px; font-weight: 700; margin: 0 0 18px; color: #0f172a;">${form.name}</h2>
+    <form action="/api/public/forms/${form._id}/submit" method="POST" data-aicms-form="${form._id}">
+      ${fieldsHtml}
+      ${honeypotHtml}
+      <button type="submit" style="padding: 11px 24px; background-color: #991b1b; color: #ffffff; border: 0; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;">Send Message</button>
+    </form>
+  </div>
+</section>`;
+
+    const { template, schema, content } = templatizeBlock(html, form.name);
+    const block = await Block.create({
+      siteId: form.siteId,
+      type: 'form',
+      name: form.name,
+      template,
+      schema,
+      content,
+      isGlobal: false,
+      locked: false,
+      version: 1
+    });
+
+    page.blockIds.push(block._id);
+    await page.save();
+    invalidateSiteCache(form.siteId);
+
+    res.status(201).json({ block, page });
+  })
+);
+
 router.get(
   '/forms/:id/submissions',
   requirePermission(PERMISSIONS.FORMS_SUBMISSIONS_READ),
@@ -130,6 +216,23 @@ router.patch(
       { new: true }
     );
     res.json({ submission: sub });
+  })
+);
+
+router.delete(
+  '/submissions/:subId',
+  requirePermission(PERMISSIONS.FORMS_SUBMISSIONS_UPDATE),
+  asyncHandler(async (req, res) => {
+    const existing = await FormSubmission.findById(req.params.subId).lean();
+    if (!existing) throw new AppError('Message not found', 404, 'SUBMISSION_NOT_FOUND');
+
+    assertSiteAccess(req.user, existing.siteId);
+    if (getUserDepartmentScope(req.user) !== null) {
+      await loadScopedForm(existing.formId, req.user);
+    }
+
+    await FormSubmission.findByIdAndDelete(req.params.subId);
+    res.json({ message: 'Message deleted' });
   })
 );
 
