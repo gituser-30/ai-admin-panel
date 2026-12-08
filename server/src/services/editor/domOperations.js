@@ -15,7 +15,11 @@ const STYLE_WHITELIST = new Set([
   'border-radius',
   'display',
   'width',
+  'max-width',
   'height',
+  'max-height',
+  'margin-left',
+  'margin-right',
   'object-fit'
 ]);
 

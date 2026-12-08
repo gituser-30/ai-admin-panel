@@ -166,6 +166,7 @@ export async function buildSiteInDatabase({
         path: segPage.path,
         originalUrl: segPage.url,
         status: 'published',
+        deletedAt: null,
         order: pIdx,
         blockIds: pageBlockIds,
         seo: {

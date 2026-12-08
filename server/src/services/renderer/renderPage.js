@@ -211,12 +211,17 @@ const MODAL_FALLBACK_SCRIPT = `
 
 function rewriteInternalLinks(html, site) {
   let sourceBareHost = '';
+  let sourceOrigin = '';
   try {
-    sourceBareHost = new URL(site.sourceUrl).hostname.toLowerCase().replace(/^www\./, '');
+    const parsedSource = new URL(site.sourceUrl);
+    sourceBareHost = parsedSource.hostname.toLowerCase().replace(/^www\./, '');
+    sourceOrigin = parsedSource.origin;
   } catch {
     sourceBareHost = (site.domain || '').toLowerCase().replace(/^www\./, '');
+    sourceOrigin = site.domain ? `https://${site.domain}` : '';
   }
   const sitePrefix = `/sites/${site.domain}`;
+  const FILE_EXT_RE = /\.(pdf|docx?|xlsx?|pptx?|zip|rar|csv|mp4|mp3)$/i;
 
   const $ = cheerio.load(html, null, false);
   $('a[href]').each((_, el) => {
@@ -231,6 +236,9 @@ function rewriteInternalLinks(html, site) {
         const u = new URL(raw);
         const targetBareHost = u.hostname.toLowerCase().replace(/^www\./, '');
         if (sourceBareHost && targetBareHost === sourceBareHost) {
+          if (FILE_EXT_RE.test(u.pathname)) {
+            return; // keep original URL for downloadable PDFs/docs
+          }
           const cleanPath = u.pathname.length > 1 && u.pathname.endsWith('/') ? u.pathname.slice(0, -1) : u.pathname;
           $(el).attr('href', `${sitePrefix}${cleanPath}${u.search}${u.hash}`);
         }
@@ -241,8 +249,20 @@ function rewriteInternalLinks(html, site) {
     }
 
     if (raw.startsWith('/')) {
-      if (raw.startsWith('/sites/') || raw.startsWith('/assets/') || raw.startsWith('/api/')) return;
+      if (raw.startsWith('/assets/') || raw.startsWith('/api/')) return;
+      if (raw.startsWith('/sites/')) {
+        const sub = raw.replace(/^\/sites\/[^/]+/, '');
+        const subPath = sub.split(/[?#]/)[0];
+        if (FILE_EXT_RE.test(subPath) && sourceOrigin) {
+          $(el).attr('href', `${sourceOrigin}${sub}`);
+        }
+        return;
+      }
       const [pathPart, rest = ''] = raw.split(/(?=[?#])/);
+      if (FILE_EXT_RE.test(pathPart) && sourceOrigin) {
+        $(el).attr('href', `${sourceOrigin}${pathPart}${rest}`);
+        return;
+      }
       const cleanPath = pathPart.length > 1 && pathPart.endsWith('/') ? pathPart.slice(0, -1) : pathPart;
       $(el).attr('href', `${sitePrefix}${cleanPath}${rest}`);
       return;
@@ -250,7 +270,12 @@ function rewriteInternalLinks(html, site) {
 
     // Relative link like "about-college"
     if (!raw.includes(':')) {
-      $(el).attr('href', `${sitePrefix}/${raw.replace(/^\.\//, '')}`);
+      const cleanRel = raw.replace(/^\.\//, '');
+      if (FILE_EXT_RE.test(cleanRel.split(/[?#]/)[0]) && sourceOrigin) {
+        $(el).attr('href', `${sourceOrigin}/${cleanRel}`);
+        return;
+      }
+      $(el).attr('href', `${sitePrefix}/${cleanRel}`);
     }
   });
   return $.html();
@@ -347,11 +372,84 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
     ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${site.settings.analyticsId}"></script>`
     : '';
 
+  let sourceBareHostForScript = '';
+  try {
+    sourceBareHostForScript = new URL(site.sourceUrl).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    sourceBareHostForScript = (site.domain || '').toLowerCase().replace(/^www\./, '');
+  }
+
   const interactiveScript = `
 <script>
 (function() {
   var siteId = ${JSON.stringify(String(site._id))};
   var sitePrefix = ${JSON.stringify(`/sites/${site.domain}`)};
+  var sourceBareHost = ${JSON.stringify(sourceBareHostForScript)};
+  var fileExtRe = /\\.(pdf|docx?|xlsx?|pptx?|zip|rar|csv|mp4|mp3)$/i;
+
+  function rewriteDynamicHref(raw) {
+    if (!raw) return raw;
+    var trimmed = raw.trim();
+    if (!trimmed || trimmed[0] === '#' || /^(mailto:|tel:|javascript:|data:)/i.test(trimmed)) return raw;
+    if (trimmed.indexOf('/sites/') === 0 || trimmed.indexOf('/assets/') === 0 || trimmed.indexOf('/api/') === 0) return raw;
+
+    if (/^https?:\\/\\//i.test(trimmed)) {
+      try {
+        var u = new URL(trimmed);
+        var host = u.hostname.toLowerCase().replace(/^www\\./, '');
+        if (sourceBareHost && host === sourceBareHost && !fileExtRe.test(u.pathname)) {
+          var cleanPath = u.pathname.length > 1 && u.pathname.endsWith('/') ? u.pathname.slice(0, -1) : u.pathname;
+          return sitePrefix + cleanPath + u.search + u.hash;
+        }
+      } catch (_e) {}
+      return raw;
+    }
+
+    if (trimmed[0] === '/') {
+      var pathOnly = trimmed.split(/[?#]/)[0];
+      if (fileExtRe.test(pathOnly)) return raw;
+      return sitePrefix + trimmed;
+    }
+    return raw;
+  }
+
+  function rewriteLinksInNode(root) {
+    if (!root || !root.querySelectorAll) return;
+    var anchors = root.tagName === 'A' ? [root] : root.querySelectorAll('a[href]');
+    for (var i = 0; i < anchors.length; i++) {
+      var a = anchors[i];
+      var orig = a.getAttribute('href');
+      var next = rewriteDynamicHref(orig);
+      if (next && next !== orig) {
+        a.setAttribute('href', next);
+        if (a.getAttribute('target') === '_blank') a.removeAttribute('target');
+      }
+    }
+  }
+
+  // Rewrite any links dynamically injected by chatbot or widgets
+  if (window.MutationObserver && document.body) {
+    new MutationObserver(function(mutations) {
+      for (var i = 0; i < mutations.length; i++) {
+        var added = mutations[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) rewriteLinksInNode(added[j]);
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  // Fallback click guard for dynamic links
+  document.addEventListener('click', function(e) {
+    var a = e.target.closest('a[href]');
+    if (!a) return;
+    var orig = a.getAttribute('href');
+    var next = rewriteDynamicHref(orig);
+    if (next && next !== orig) {
+      a.setAttribute('href', next);
+      if (a.getAttribute('target') === '_blank') a.removeAttribute('target');
+    }
+  }, true);
 
   // Fallback dropdown toggle if Bootstrap JS isn't attached
   document.addEventListener('click', function(e) {
@@ -381,10 +479,32 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
     }
   });
 
-  // Support nested .dropend submenus on hover/click
+  // Ensure filterizr gallery items are visible, responsive images don't overflow, and nested .dropend submenus work
   var nestedStyle = document.createElement('style');
-  nestedStyle.textContent = '.dropdown-menu .dropend { position: relative; } .dropdown-menu .dropend > .dropdown-menu { top: 0; left: 100%; margin-top: -1px; } .dropdown-menu .dropend:hover > .dropdown-menu { display: block; }';
+  nestedStyle.textContent =
+    '.dropdown-menu .dropend { position: relative; } ' +
+    '.dropdown-menu .dropend > .dropdown-menu { top: 0; left: 100%; margin-top: -1px; } ' +
+    '.dropdown-menu .dropend:hover > .dropdown-menu { display: block; } ' +
+    '.filtr-container { display: flex !important; flex-wrap: wrap !important; height: auto !important; } ' +
+    '.filtr-item { opacity: 1 !important; transform: none !important; position: relative !important; left: auto !important; top: auto !important; } ' +
+    'img { max-width: 100%; }';
   document.head.appendChild(nestedStyle);
+
+  // Make [data-filter] gallery filter buttons work cleanly
+  document.addEventListener('click', function(e) {
+    var filterBtn = e.target.closest('[data-filter]');
+    if (!filterBtn) return;
+    var filterVal = filterBtn.getAttribute('data-filter');
+    if (!filterVal) return;
+    e.preventDefault();
+    document.querySelectorAll('[data-filter]').forEach(function(b) { b.classList.remove('active'); });
+    filterBtn.classList.add('active');
+    document.querySelectorAll('.filtr-item').forEach(function(item) {
+      var cat = item.getAttribute('data-category') || '';
+      var cats = cat.split(',').map(function(s) { return s.trim(); });
+      item.style.display = (filterVal === 'all' || cats.indexOf(filterVal) !== -1) ? '' : 'none';
+    });
+  });
 
   // Live site search / autocomplete for #search-input + #suggestions
   var searchInput = document.getElementById('search-input');

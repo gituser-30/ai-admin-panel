@@ -49,6 +49,9 @@ export function ElementInspector({
   const [fontSize, setFontSize] = useState(16);
   const [textAlign, setTextAlign] = useState('left');
   const [padding, setPadding] = useState('');
+  const [imgWidth, setImgWidth] = useState('auto');
+  const [imgHeight, setImgHeight] = useState('auto');
+  const [imgFit, setImgFit] = useState('cover');
   const [showMediaPicker, setShowMediaPicker] = useState(false);
   const [mediaList, setMediaList] = useState([]);
   const [aiLoading, setAiLoading] = useState(false);
@@ -295,6 +298,134 @@ export function ElementInspector({
           >
             Save Picture Description
           </button>
+
+          {/* Image Size, Fit, Rounding & Alignment */}
+          <div className="pt-2 border-t border-slate-200 space-y-2.5">
+            <div className="text-[11px] font-bold text-slate-700 uppercase">Picture Size &amp; Shape</div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Width</label>
+              <div className="grid grid-cols-5 gap-1 mb-1.5">
+                {['auto', '25%', '50%', '75%', '100%'].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => {
+                      setImgWidth(w);
+                      applyStyle({ width: w, maxWidth: '100%' });
+                    }}
+                    className={`py-1 rounded border text-[11px] ${
+                      imgWidth === w ? 'bg-brand-50 border-brand-300 text-brand-700 font-semibold' : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {w === 'auto' ? 'Auto' : w}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={imgWidth}
+                  onChange={(e) => setImgWidth(e.target.value)}
+                  placeholder="e.g. 400px or 60%"
+                  className="flex-1 px-2 py-1 rounded border border-slate-300 text-xs bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => applyStyle({ width: imgWidth || 'auto', maxWidth: '100%' })}
+                  className="px-2.5 py-1 rounded bg-slate-800 text-white text-xs font-medium"
+                >
+                  Set
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Height</label>
+              <div className="grid grid-cols-5 gap-1">
+                {[
+                  { label: 'Auto', val: 'auto' },
+                  { label: '150px', val: '150px' },
+                  { label: '250px', val: '250px' },
+                  { label: '400px', val: '400px' },
+                  { label: '550px', val: '550px' }
+                ].map((h) => (
+                  <button
+                    key={h.val}
+                    type="button"
+                    onClick={() => {
+                      setImgHeight(h.val);
+                      applyStyle({ height: h.val });
+                    }}
+                    className={`py-1 rounded border text-[11px] ${
+                      imgHeight === h.val ? 'bg-brand-50 border-brand-300 text-brand-700 font-semibold' : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {h.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">Fit Mode</label>
+                <select
+                  value={imgFit}
+                  onChange={(e) => {
+                    setImgFit(e.target.value);
+                    applyStyle({ objectFit: e.target.value });
+                  }}
+                  className="w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white"
+                >
+                  <option value="cover">Fill &amp; Crop (Cover)</option>
+                  <option value="contain">Fit Whole Picture</option>
+                  <option value="fill">Stretch to Fill</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">Corners</label>
+                <select
+                  onChange={(e) => applyStyle({ borderRadius: e.target.value })}
+                  defaultValue=""
+                  className="w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white"
+                >
+                  <option value="">Original</option>
+                  <option value="0px">Square</option>
+                  <option value="12px">Rounded</option>
+                  <option value="9999px">Circle / Pill</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Picture Alignment</label>
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={() => applyStyle({ display: 'block', marginLeft: '0', marginRight: 'auto' })}
+                  className="py-1 rounded border bg-white border-slate-200 text-[11px] text-slate-700 hover:bg-slate-100"
+                >
+                  Left
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyStyle({ display: 'block', marginLeft: 'auto', marginRight: 'auto' })}
+                  className="py-1 rounded border bg-white border-slate-200 text-[11px] text-slate-700 hover:bg-slate-100"
+                >
+                  Center
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyStyle({ display: 'block', marginLeft: 'auto', marginRight: '0' })}
+                  className="py-1 rounded border bg-white border-slate-200 text-[11px] text-slate-700 hover:bg-slate-100"
+                >
+                  Right
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
