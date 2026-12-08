@@ -261,9 +261,9 @@ router.get(
       )
     ];
 
-    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="form-messages.csv"');
-    res.send(rows.join('\n'));
+    res.send('\uFEFF' + rows.join('\n'));
   })
 );
 

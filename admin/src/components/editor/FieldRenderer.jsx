@@ -99,6 +99,15 @@ export function FieldRenderer({ field, value, onChange, pages = [], siteId }) {
           rows={3}
           value={value ?? ''}
           onChange={(e) => onChange(e.target.value)}
+          onPaste={(e) => {
+            const html = e.clipboardData?.getData('text/html');
+            const plain = e.clipboardData?.getData('text/plain');
+            if (html && plain && /mso-|class="?Mso|font-family:/i.test(html)) {
+              e.preventDefault();
+              const cleaned = plain.replace(/\r\n/g, '\n').trim();
+              onChange((value ? `${value}\n` : '') + cleaned);
+            }
+          }}
           className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
         />
       )}

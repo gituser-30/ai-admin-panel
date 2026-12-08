@@ -25,6 +25,7 @@ import themeRoutes from './routes/theme.js';
 import versionsRoutes from './routes/versions.js';
 import aiRoutes from './routes/ai.js';
 import usersRoutes from './routes/users.js';
+import editorToolsRoutes from './routes/editorTools.js';
 import departmentsRoutes from './routes/departments.js';
 import approvalsRoutes from './routes/approvals.js';
 import auditRoutes from './routes/audit.js';
@@ -111,6 +112,7 @@ export function createApp() {
   app.use('/api', versionsRoutes);
   app.use('/api/ai', aiRoutes);
   app.use('/api/users', usersRoutes);
+  app.use('/api', editorToolsRoutes);
   app.use('/api/departments', departmentsRoutes);
   app.use('/api', approvalsRoutes);
   app.use('/api/audit-logs', auditRoutes);

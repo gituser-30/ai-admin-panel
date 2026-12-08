@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Page } from '../models/Page.js';
 import { Block } from '../models/Block.js';
 import { Version } from '../models/Version.js';
+import { Redirect } from '../models/Redirect.js';
 import { asyncHandler, AppError } from '../middleware/error.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
@@ -158,8 +159,19 @@ router.patch(
     assertDepartmentAccess(req.user, page.departmentId);
 
     const { title, path, seo, order, parentPageId, scheduledPublishAt, departmentId } = req.body;
+    const oldPath = page.path;
     if (title !== undefined) page.title = title;
-    if (path !== undefined) page.path = path.startsWith('/') ? path : `/${path}`;
+    if (path !== undefined) {
+      const nextPath = path.startsWith('/') ? path : `/${path}`;
+      if (nextPath !== oldPath) {
+        await Redirect.findOneAndUpdate(
+          { siteId: page.siteId, fromPath: oldPath },
+          { siteId: page.siteId, fromPath: oldPath, toPath: nextPath, statusCode: 301 },
+          { upsert: true }
+        );
+      }
+      page.path = nextPath;
+    }
     if (seo !== undefined) page.seo = { ...page.seo.toObject(), ...seo };
     if (order !== undefined) page.order = order;
     if (parentPageId !== undefined) page.parentPageId = parentPageId;
