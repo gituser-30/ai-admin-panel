@@ -185,9 +185,9 @@ export function Collections() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left: Lists */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
           <div className="font-bold text-sm text-slate-800">Your Lists</div>
           <div className="space-y-1">
             {collections.length === 0 ? (

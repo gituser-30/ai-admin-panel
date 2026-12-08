@@ -213,6 +213,32 @@ router.delete(
   })
 );
 
+// Permanently delete page from Trash
+router.delete(
+  '/pages/:pageId/permanent',
+  requirePermission(PERMISSIONS.PAGES_DELETE),
+  asyncHandler(async (req, res) => {
+    const existing = await Page.findById(req.params.pageId).lean();
+    if (!existing) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+
+    assertSiteAccess(req.user, existing.siteId);
+    assertDepartmentAccess(req.user, existing.departmentId);
+
+    await Page.findByIdAndDelete(req.params.pageId);
+    invalidateSiteCache(existing.siteId);
+    await logAudit({
+      userId: req.user._id,
+      siteId: existing.siteId,
+      action: 'page.delete_permanent',
+      entityType: 'page',
+      entityId: existing._id,
+      details: { title: existing.title, path: existing.path },
+      ip: req.ip
+    });
+    res.json({ message: 'Page permanently deleted' });
+  })
+);
+
 // Restore from Trash
 router.post(
   '/pages/:id/restore',

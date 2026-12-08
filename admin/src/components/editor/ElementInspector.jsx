@@ -144,9 +144,9 @@ export function ElementInspector({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Header + Quick Actions */}
-      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+      <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">{label}</span>
           <span className="text-[11px] text-slate-400">
@@ -200,9 +200,9 @@ export function ElementInspector({
 
       {/* Text & Link Editing */}
       {info.tagName !== 'img' && (!info.hasChildren || info.tagName === 'a' || info.tagName === 'button') && (
-        <div className="space-y-2">
+        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-slate-700">Text</label>
+            <label className="text-xs font-bold uppercase tracking-wider text-[#17365D]">Edit Text</label>
             <button
               type="button"
               disabled={aiLoading || busy}
@@ -214,10 +214,10 @@ export function ElementInspector({
             </button>
           </div>
           <textarea
-            rows={2}
+            rows={4}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
           />
           {info.tagName === 'a' && (
             <div className="space-y-1.5 pt-1">
@@ -249,7 +249,7 @@ export function ElementInspector({
             type="button"
             disabled={busy}
             onClick={applyContentChanges}
-            className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50"
+            className="w-full py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
           >
             Apply Text / Link Change
           </button>
@@ -299,8 +299,8 @@ export function ElementInspector({
       )}
 
       {/* Colors & Appearance */}
-      <div className="space-y-3 pt-2 border-t border-slate-200">
-        <div className="text-xs font-bold text-slate-700 uppercase tracking-wide">Colors &amp; Style</div>
+      <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-3.5">
+        <div className="text-xs font-bold text-[#17365D] uppercase tracking-wider">Colors &amp; Style</div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
