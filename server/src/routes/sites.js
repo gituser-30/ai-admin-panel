@@ -28,6 +28,13 @@ router.post(
 );
 
 router.get(
+  '/:id/dashboard-stats',
+  requirePermission(PERMISSIONS.SITES_READ),
+  requireSiteAccess('id'),
+  asyncHandler(sitesController.getDashboardStats)
+);
+
+router.get(
   '/:id',
   requirePermission(PERMISSIONS.SITES_READ),
   requireSiteAccess('id'),

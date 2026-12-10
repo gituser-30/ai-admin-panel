@@ -34,6 +34,7 @@ const pageSchema = new mongoose.Schema(
     parentPageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Page', default: null },
     publishedVersionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Version', default: null },
     scheduledPublishAt: { type: Date, default: null },
+    likesById: { type: Map, of: Number, default: {} },
     is404: { type: Boolean, default: false },
     deletedAt: { type: Date, default: null },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
@@ -42,6 +43,8 @@ const pageSchema = new mongoose.Schema(
 );
 
 pageSchema.index({ siteId: 1, path: 1 }, { unique: true });
+pageSchema.index({ siteId: 1, deletedAt: 1, status: 1 });
+pageSchema.index({ siteId: 1, updatedAt: -1 });
 pageSchema.index({ title: 'text', 'seo.metaDescription': 'text' });
 
 export const Page = mongoose.model('Page', pageSchema);

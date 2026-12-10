@@ -66,6 +66,8 @@ export function Layout() {
           <img
             src="https://www.nktt.edu.in/common/assets/img/logo-wide1.png"
             alt="NKTT College Logo"
+            width="32"
+            height="32"
             className="h-8 w-auto object-contain rounded bg-white p-0.5"
           />
           <span className="font-bold text-sm tracking-tight">NKTT CMS</span>
@@ -99,6 +101,8 @@ export function Layout() {
             <img
               src="https://www.nktt.edu.in/common/assets/img/logo-wide1.png"
               alt="NKTT College Logo"
+              width="160"
+              height="64"
               className="h-16 w-auto max-w-[160px] object-contain mx-auto rounded-lg bg-white p-1 shadow-sm"
             />
             <div className="min-w-0">
@@ -111,12 +115,14 @@ export function Layout() {
 
           {sites.length > 0 && (
             <div className="mt-4 pt-4 border-t border-white/10">
-              <label className="text-[11px] font-medium text-slate-300/90 block mb-1.5">
+              <label htmlFor="active-site-select" className="text-[11px] font-medium text-slate-300/90 block mb-1.5">
                 Active Website
               </label>
               <div className="relative">
                 <Globe className="w-3.5 h-3.5 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <select
+                  id="active-site-select"
+                  aria-label="Active Website"
                   value={currentSite?._id || ''}
                   onChange={(e) => {
                     const found = sites.find((s) => s._id === e.target.value);

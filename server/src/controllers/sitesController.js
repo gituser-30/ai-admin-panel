@@ -1,11 +1,16 @@
 import crypto from 'crypto';
 import { Site } from '../models/Site.js';
 import { Page } from '../models/Page.js';
+import { Collection } from '../models/Collection.js';
+import { Media } from '../models/Media.js';
+import { FormDef } from '../models/FormDef.js';
 import { FormSubmission } from '../models/FormSubmission.js';
 import { CloneJob } from '../models/CloneJob.js';
+import { ApprovalRequest } from '../models/ApprovalRequest.js';
 import { AppError } from '../middleware/error.js';
 import { logAudit } from '../utils/audit.js';
 import { hasPermission, PERMISSIONS } from '../config/permissions.js';
+import { getUserDepartmentScope } from '../middleware/permissions.js';
 
 const ALLOWED_SETTINGS_KEYS = [
   'logoMediaId',
@@ -93,6 +98,54 @@ export async function getSite(req, res) {
       unreadMessages,
       latestJob
     }
+  });
+}
+
+export async function getDashboardStats(req, res) {
+  const siteId = req.params.id;
+  const deptScope = getUserDepartmentScope(req.user);
+  const deptFilter = deptScope !== null ? { departmentId: { $in: deptScope } } : {};
+
+  const pageBaseFilter = { siteId, deletedAt: null, ...deptFilter };
+
+  const [
+    totalPages,
+    publishedCount,
+    collectionsCount,
+    mediaCount,
+    formsCount,
+    recentPages,
+    pendingApprovals
+  ] = await Promise.all([
+    Page.countDocuments(pageBaseFilter),
+    Page.countDocuments({ ...pageBaseFilter, status: 'published' }),
+    Collection.countDocuments({ siteId, ...deptFilter }),
+    Media.countDocuments({ siteId, ...deptFilter }),
+    FormDef.countDocuments({ siteId, ...deptFilter }),
+    Page.find(pageBaseFilter)
+      .sort({ updatedAt: -1 })
+      .limit(3)
+      .select('title path status updatedAt')
+      .lean(),
+    hasPermission(req.user, PERMISSIONS.PAGES_APPROVE)
+      ? ApprovalRequest.find({ siteId, status: 'pending', ...deptFilter })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .populate('entityId', 'title')
+        .populate('requestedBy', 'name')
+        .lean()
+      : Promise.resolve([])
+  ]);
+
+  res.json({
+    totalPages,
+    publishedCount,
+    draftCount: Math.max(0, totalPages - publishedCount),
+    collectionsCount,
+    mediaCount,
+    formsCount,
+    recentPages,
+    pendingApprovals
   });
 }
 

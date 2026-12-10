@@ -53,4 +53,6 @@ const blockSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+blockSchema.index({ siteId: 1, type: 1 });
+
 export const Block = mongoose.model('Block', blockSchema);

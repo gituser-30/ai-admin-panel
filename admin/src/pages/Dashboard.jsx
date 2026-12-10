@@ -107,11 +107,16 @@ export function Dashboard() {
   const canReadMedia = hasPermission(user, 'media:read');
   const canReadForms = hasPermission(user, 'forms:read');
 
-  const [pages, setPages] = useState([]);
-  const [collectionsCount, setCollectionsCount] = useState(0);
-  const [mediaCount, setMediaCount] = useState(0);
-  const [formsCount, setFormsCount] = useState(0);
-  const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [stats, setStats] = useState({
+    totalPages: 0,
+    publishedCount: 0,
+    draftCount: 0,
+    collectionsCount: 0,
+    mediaCount: 0,
+    formsCount: 0,
+    recentPages: [],
+    pendingApprovals: []
+  });
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -119,36 +124,30 @@ export function Dashboard() {
     let active = true;
     setLoading(true);
 
-    Promise.all([
-      canReadPages
-        ? api.get(`/sites/${currentSite._id}/pages`).then((r) => r.data.pages || []).catch(() => [])
-        : Promise.resolve([]),
-      canReadCollections
-        ? api.get(`/sites/${currentSite._id}/collections`).then((r) => (r.data.collections || []).length).catch(() => 0)
-        : Promise.resolve(0),
-      canReadMedia
-        ? api.get(`/sites/${currentSite._id}/media`).then((r) => (r.data.media || []).length).catch(() => 0)
-        : Promise.resolve(0),
-      canReadForms
-        ? api.get(`/sites/${currentSite._id}/forms`).then((r) => (r.data.forms || []).length).catch(() => 0)
-        : Promise.resolve(0),
-      canApprovePages
-        ? api.get(`/sites/${currentSite._id}/approvals?status=pending`).then((r) => r.data.approvals || []).catch(() => [])
-        : Promise.resolve([])
-    ]).then(([pagesData, colLen, medLen, formLen, approvalsData]) => {
-      if (!active) return;
-      setPages(pagesData);
-      setCollectionsCount(colLen);
-      setMediaCount(medLen);
-      setFormsCount(formLen);
-      setPendingApprovals(approvalsData);
-      setLoading(false);
-    });
+    api
+      .get(`/sites/${currentSite._id}/dashboard-stats`)
+      .then(({ data }) => {
+        if (!active) return;
+        setStats({
+          totalPages: data.totalPages ?? 0,
+          publishedCount: data.publishedCount ?? 0,
+          draftCount: data.draftCount ?? 0,
+          collectionsCount: data.collectionsCount ?? 0,
+          mediaCount: data.mediaCount ?? 0,
+          formsCount: data.formsCount ?? 0,
+          recentPages: data.recentPages || [],
+          pendingApprovals: data.pendingApprovals || []
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
       active = false;
     };
-  }, [currentSite?._id, canReadPages, canReadCollections, canReadMedia, canReadForms, canApprovePages]);
+  }, [currentSite?._id]);
 
   if (!sites.length) {
     return (
@@ -175,13 +174,16 @@ export function Dashboard() {
     );
   }
 
-  const publishedCount = pages.filter((p) => p.status === 'published').length;
-  const draftCount = pages.filter((p) => p.status !== 'published').length;
-  const totalPages = pages.length || currentSite?.pageCount || 0;
-
-  const recentPages = [...pages]
-    .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))
-    .slice(0, 3);
+  const {
+    totalPages,
+    publishedCount,
+    draftCount,
+    collectionsCount,
+    mediaCount,
+    formsCount,
+    recentPages,
+    pendingApprovals
+  } = stats;
 
   const barItems = [
     { label: 'Pages', value: totalPages, color: 'bg-[#2563EB]', icon: FileText },
@@ -376,7 +378,7 @@ export function Dashboard() {
             </div>
           </div>
           {loading ? (
-            <div className="h-32 flex items-center justify-center text-xs text-[#64748B]">
+            <div className="h-36 flex items-center justify-center text-xs text-[#64748B]">
               Loading publishing status...
             </div>
           ) : (

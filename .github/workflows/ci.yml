@@ -1,0 +1,55 @@
+name: Production CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-and-frontend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install backend dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Backend syntax check
+        working-directory: server
+        run: |
+          node --check src/app.js
+          node --check src/server.js
+          node --check src/services/renderer/renderPage.js
+          node --check src/routes/public.js
+          node --check src/routes/blocks.js
+          node --check src/routes/menus.js
+
+      - name: Run backend unit & API tests
+        working-directory: server
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-test-jwt-secret-32-characters-long
+          JWT_REFRESH_SECRET: ci-test-refresh-secret-32-chars-long
+        run: npx vitest run tests/phase0.test.js tests/phase1-2.test.js
+
+      - name: Install frontend dependencies
+        working-directory: admin
+        run: npm ci
+
+      - name: Build production frontend
+        working-directory: admin
+        run: npm run build
+
+      - name: Security audit summary
+        run: |
+          npm --prefix server audit --omit=dev --audit-level=high || true
+          npm --prefix admin audit --omit=dev --audit-level=high || true

@@ -74,6 +74,35 @@ publicApiRouter.post(
   })
 );
 
+// Public blog / page like counter
+publicApiRouter.get(
+  '/pages/:pageId/likes',
+  asyncHandler(async (req, res) => {
+    const page = await Page.findById(req.params.pageId).select('likesById').lean();
+    if (!page) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+    res.json({ likesById: page.likesById || {} });
+  })
+);
+
+publicApiRouter.post(
+  '/pages/:pageId/like',
+  asyncHandler(async (req, res) => {
+    const { itemId = 'default', action = 'like', initialCount = 0 } = req.body || {};
+    const key = String(itemId).replace(/[^a-zA-Z0-9_=:-]/g, '').slice(0, 64) || 'default';
+    const page = await Page.findById(req.params.pageId);
+    if (!page) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+
+    const map = page.likesById || new Map();
+    const base = map.has(key) ? Number(map.get(key)) : Math.max(0, Number(initialCount) || 0);
+    const next = action === 'unlike' ? Math.max(0, base - 1) : base + 1;
+    map.set(key, next);
+    page.likesById = map;
+    await page.save();
+
+    res.json({ itemId: key, likes: next });
+  })
+);
+
 // Public site search
 publicApiRouter.get(
   '/search',

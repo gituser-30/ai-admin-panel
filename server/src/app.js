@@ -6,6 +6,7 @@ import mongoSanitize from 'express-mongo-sanitize';
 import pinoHttp from 'pino-http';
 import mongoose from 'mongoose';
 import path from 'path';
+import zlib from 'zlib';
 import { env, STORAGE_ROOT } from './config/env.js';
 import { isRedisAvailable } from './config/redis.js';
 import { logger } from './utils/logger.js';
@@ -49,9 +50,44 @@ export function createApp() {
     helmet({
       contentSecurityPolicy: false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+      frameguard: { action: 'sameorigin' },
+      hsts: env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
     })
   );
+
+  // Lightweight gzip compression for HTML/JSON/text responses > 1KB
+  app.use((req, res, next) => {
+    const accept = req.headers['accept-encoding'] || '';
+    if (!accept.includes('gzip')) return next();
+    const origSend = res.send.bind(res);
+    res.send = (body) => {
+      if (
+        res.headersSent ||
+        res.getHeader('Content-Encoding') ||
+        body === undefined ||
+        body === null
+      ) {
+        return origSend(body);
+      }
+      const ct = String(res.getHeader('Content-Type') || '');
+      const isText = typeof body === 'string' || /html|json|text|xml|javascript|css/i.test(ct);
+      const buf = Buffer.isBuffer(body) ? body : typeof body === 'string' ? Buffer.from(body) : null;
+      if (!isText || !buf || buf.length < 1024) {
+        return origSend(body);
+      }
+      zlib.gzip(buf, (err, compressed) => {
+        if (err) return origSend(body);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.removeHeader('Content-Length');
+        return origSend(compressed);
+      });
+      return res;
+    };
+    next();
+  });
 
   app.use(
     cors({
@@ -69,14 +105,19 @@ export function createApp() {
     app.use(pinoHttp({ logger }));
   }
 
-  // Static assets for cloned sites
+  // Static assets for cloned sites (1-year immutable cache for content-hashed files)
   app.use(
     '/assets',
     express.static(path.join(STORAGE_ROOT, 'sites'), {
-      maxAge: '7d',
+      maxAge: '365d',
+      immutable: true,
       etag: true
     })
   );
+
+  app.get('/robots.txt', (_req, res) => {
+    res.type('text/plain').send('User-agent: *\nAllow: /\n');
+  });
 
   app.get('/api/health', (_req, res) => {
     const dbConnected = mongoose.connection.readyState === 1;

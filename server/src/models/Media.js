@@ -19,4 +19,6 @@ const mediaSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+mediaSchema.index({ siteId: 1, originalUrl: 1 });
+
 export const Media = mongoose.model('Media', mediaSchema);

@@ -1,12 +1,27 @@
+import fs from 'fs';
+import path from 'path';
 import Handlebars from 'handlebars';
 import * as cheerio from 'cheerio';
 import { Block } from '../../models/Block.js';
 import { ThemeAsset } from '../../models/ThemeAsset.js';
+import { STORAGE_ROOT } from '../../config/env.js';
 import { registerHandlebarsHelpers } from './helpers.js';
 
 registerHandlebarsHelpers();
 
 const pageCache = new Map();
+const webpCache = new Map();
+
+function resolveWebpIfExists(src) {
+  if (!src || !src.startsWith('/assets/') || !/\.(png|jpe?g)$/i.test(src)) return src;
+  const webpSrc = src.replace(/\.(png|jpe?g)$/i, '.webp');
+  if (webpCache.has(webpSrc)) return webpCache.get(webpSrc) ? webpSrc : src;
+  const rel = webpSrc.replace(/^\/assets\//, '');
+  const fullPath = path.join(STORAGE_ROOT, 'sites', rel);
+  const exists = fs.existsSync(fullPath);
+  webpCache.set(webpSrc, exists);
+  return exists ? webpSrc : src;
+}
 
 export function invalidateSiteCache(siteId) {
   const prefix = `${siteId}:`;
@@ -306,7 +321,11 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
     }
   }
   const cssLinks = uniqueCss
-    .map((a) => `<link rel="stylesheet" href="${a.url}" />`)
+    .map((a, idx) =>
+      idx < 2
+        ? `<link rel="stylesheet" href="${a.url}" />`
+        : `<link rel="stylesheet" href="${a.url}" media="print" onload="this.media='all'" /><noscript><link rel="stylesheet" href="${a.url}" /></noscript>`
+    )
     .join('\n');
 
   const uniqueJs = [];
@@ -327,7 +346,12 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
     .map(([k, v]) => `${k}: ${v};`)
     .join(' ');
   const themeVarStyle = cssVarLines ? `<style>:root { ${cssVarLines} }</style>` : '';
-  const globalCssStyle = site.theme?.globalCss ? `<style>${site.theme.globalCss}</style>` : '';
+  const rawGlobalCss = site.theme?.globalCss
+    ? site.theme.globalCss.replace(/@font-face\s*\{([^}]*)\}/gi, (m, inner) =>
+        /font-display\s*:/i.test(inner) ? m : `@font-face { font-display: swap; ${inner} }`
+      )
+    : '';
+  const globalCssStyle = rawGlobalCss ? `<style>${rawGlobalCss}</style>` : '';
 
   const design = site.theme?.design || {};
   const googleFonts = ['Inter', 'Poppins', 'Roboto', 'Open Sans', 'Merriweather', 'Playfair Display'];
@@ -349,9 +373,78 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
   const designStyle = designRules.length ? `<style id="aicms-design-overrides">${designRules.join('\n')}</style>` : '';
 
   const blockCssList = [];
+  let imgCounter = 0;
   const renderedBlocks = orderedBlocks.map((block) => {
     const compiled = Handlebars.compile(block.template, { noEscape: true });
     let html = rewriteInternalLinks(compiled(block.content || {}), site);
+
+    // Performance, Accessibility, and SEO enhancements on rendered HTML
+    const $b = cheerio.load(html, { decodeEntities: false }, false);
+    $b('img').each((_, el) => {
+      const $el = $b(el);
+      const src = $el.attr('src');
+      if (src) $el.attr('src', resolveWebpIfExists(src));
+      if ($el.attr('alt') === undefined) $el.attr('alt', '');
+      if (imgCounter < 2) {
+        if (imgCounter === 1 && !$el.attr('fetchpriority')) $el.attr('fetchpriority', 'high');
+      } else {
+        if (!$el.attr('loading')) $el.attr('loading', 'lazy');
+        if (!$el.attr('decoding')) $el.attr('decoding', 'async');
+      }
+      imgCounter += 1;
+    });
+
+    $b('a').each((_, el) => {
+      const $el = $b(el);
+      const href = ($el.attr('href') || '').trim();
+      if (/^javascript:/i.test(href)) {
+        $el.attr('href', '#top');
+        if (!$el.attr('role')) $el.attr('role', 'button');
+      }
+      const text = $el.text().trim();
+      const imgAlt = $el.find('img[alt]').attr('alt') || '';
+      if (!text && !imgAlt.trim() && !$el.attr('aria-label') && !$el.attr('aria-labelledby')) {
+        const iconCls = ($el.find('i, svg').attr('class') || '').toLowerCase();
+        const label = iconCls.includes('home') || iconCls.includes('house')
+          ? 'Home'
+          : iconCls.includes('facebook')
+            ? 'Facebook'
+            : iconCls.includes('instagram')
+              ? 'Instagram'
+              : iconCls.includes('linkedin')
+                ? 'LinkedIn'
+                : iconCls.includes('youtube')
+                  ? 'YouTube'
+                  : iconCls.includes('twitter') || iconCls.includes('x-twitter')
+                    ? 'Twitter'
+                    : $el.attr('title') || 'Navigation link';
+        $el.attr('aria-label', label);
+      }
+    });
+
+    $b('button').each((_, el) => {
+      const $el = $b(el);
+      if (!$el.text().trim() && !$el.attr('aria-label') && !$el.attr('aria-labelledby')) {
+        const cls = ($el.attr('class') || '').toLowerCase();
+        const label = $el.attr('title')
+          || (cls.includes('prev') ? 'Previous slide'
+            : cls.includes('next') ? 'Next slide'
+            : cls.includes('close') ? 'Close'
+            : cls.includes('navbar-toggler') ? 'Toggle navigation'
+            : 'Button');
+        $el.attr('aria-label', label);
+      }
+    });
+
+    $b('[role="dialog"], [role="alertdialog"], .modal').each((_, el) => {
+      const $el = $b(el);
+      if (!$el.attr('aria-label') && !$el.attr('aria-labelledby')) {
+        $el.attr('aria-label', 'Dialog');
+      }
+    });
+
+    html = $b.html();
+
     if (block.css) {
       blockCssList.push(`<style data-block-css="${block._id}">${block.css}</style>`);
     }
@@ -383,6 +476,7 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
 <script>
 (function() {
   var siteId = ${JSON.stringify(String(site._id))};
+  var pageId = ${JSON.stringify(String(page._id))};
   var sitePrefix = ${JSON.stringify(`/sites/${site.domain}`)};
   var sourceBareHost = ${JSON.stringify(sourceBareHostForScript)};
   var fileExtRe = /\\.(pdf|docx?|xlsx?|pptx?|zip|rar|csv|mp4|mp3)$/i;
@@ -574,6 +668,62 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
       if (suggestionsEl && !e.target.closest('#search-input') && !e.target.closest('#suggestions')) {
         suggestionsEl.style.display = 'none';
       }
+    });
+  }
+
+  // Dynamic persisted Like button (.like-btn[data-id])
+  var likeButtons = document.querySelectorAll('.like-btn');
+  if (likeButtons.length > 0) {
+    fetch('/api/public/pages/' + encodeURIComponent(pageId) + '/likes')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        var counts = (data && data.likesById) || {};
+        likeButtons.forEach(function(btn) {
+          var key = btn.getAttribute('data-id') || 'default';
+          var countEl = btn.querySelector('.like-count');
+          if (counts[key] !== undefined && countEl) {
+            countEl.textContent = String(counts[key]);
+          }
+          if (localStorage.getItem('aicms_liked_' + pageId + '_' + key) === '1') {
+            btn.classList.add('liked');
+          }
+        });
+      })
+      .catch(function() {});
+
+    document.addEventListener('click', function(e) {
+      var btn = e.target.closest('.like-btn');
+      if (!btn) return;
+      e.preventDefault();
+      var key = btn.getAttribute('data-id') || 'default';
+      var storageKey = 'aicms_liked_' + pageId + '_' + key;
+      var countEl = btn.querySelector('.like-count');
+      var currentCount = parseInt((countEl && countEl.textContent) || '0', 10) || 0;
+      var alreadyLiked = localStorage.getItem(storageKey) === '1';
+      var action = alreadyLiked ? 'unlike' : 'like';
+      var optimistic = action === 'unlike' ? Math.max(0, currentCount - 1) : currentCount + 1;
+
+      if (countEl) countEl.textContent = String(optimistic);
+      if (action === 'like') {
+        btn.classList.add('liked');
+        localStorage.setItem(storageKey, '1');
+      } else {
+        btn.classList.remove('liked');
+        localStorage.removeItem(storageKey);
+      }
+
+      fetch('/api/public/pages/' + encodeURIComponent(pageId) + '/like', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemId: key, action: action, initialCount: currentCount })
+      })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+          if (res && typeof res.likes === 'number' && countEl) {
+            countEl.textContent = String(res.likes);
+          }
+        })
+        .catch(function() {});
     });
   }
 })();
