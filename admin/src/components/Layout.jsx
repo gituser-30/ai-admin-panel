@@ -19,6 +19,7 @@ import {
   Globe,
   CheckSquare,
   ScrollText,
+  GraduationCap,
   X,
   ChevronDown
 } from 'lucide-react';
@@ -29,6 +30,7 @@ const navItems = [
   { to: '/', label: 'Home', icon: LayoutDashboard, end: true },
   { to: '/clone', label: 'Clone a Website', icon: Wand2, permission: 'clone:start' },
   { to: '/pages', label: 'Pages', icon: FileText, permission: 'pages:read' },
+  { to: '/programs', label: 'Programs', icon: GraduationCap, permission: 'collections:read' },
   { to: '/approvals', label: 'Approvals', icon: CheckSquare, permission: 'pages:approve' },
   { to: '/collections', label: 'Lists & Items', icon: Layers, permission: 'collections:read' },
   { to: '/media', label: 'Pictures & Files', icon: ImageIcon, permission: 'media:read' },

@@ -5,8 +5,9 @@ import { Page } from '../models/Page.js';
 import { Redirect } from '../models/Redirect.js';
 import { FormDef } from '../models/FormDef.js';
 import { FormSubmission } from '../models/FormSubmission.js';
-import { CollectionItem } from '../models/CollectionItem.js';
+import { Program } from '../models/Program.js';
 import { asyncHandler, AppError } from '../middleware/error.js';
+import { escapeRegex } from '../utils/security.js';
 import { publicFormLimiter } from '../middleware/rateLimit.js';
 import { renderFullPage } from '../services/renderer/renderPage.js';
 import { generateRobotsTxt, generateSitemapXml } from '../services/renderer/sitemap.js';
@@ -103,35 +104,78 @@ publicApiRouter.post(
   })
 );
 
-// Public site search
+// Public site search — Programs only
 publicApiRouter.get(
   '/search',
   asyncHandler(async (req, res) => {
     const { siteId, q = '' } = req.query;
-    if (!siteId || !q.trim()) {
+    if (!siteId) {
       return res.json({ results: [] });
     }
 
-    const regex = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    const [pages, items] = await Promise.all([
-      Page.find({
+    const queryText = String(q || '').trim();
+    const programFilter = { siteId, status: 'published' };
+    if (queryText) {
+      const regex = new RegExp(escapeRegex(queryText), 'i');
+      programFilter.$or = [
+        { name: regex },
+        { shortName: regex },
+        { stream: regex },
+        { level: regex },
+        { description: regex }
+      ];
+    }
+
+    const programs = await Program.find(programFilter)
+      .select('name shortName level stream targetUrl slug')
+      .sort({ featured: -1, order: 1, name: 1 })
+      .limit(20)
+      .lean();
+
+    const results = programs.map((p) => ({
+      type: 'program',
+      title: p.name,
+      subtitle: [p.level, p.stream].filter(Boolean).join(' • '),
+      url: p.targetUrl || `/programs/${p.slug}`
+    }));
+
+    // Fallback/supplement from existing cloned program pages so existing programs are always searchable
+    if (results.length < 20) {
+      const pageFilter = {
         siteId,
         status: 'published',
         deletedAt: null,
-        $or: [{ title: regex }, { path: regex }]
-      })
-        .select('title path')
-        .limit(15)
-        .lean(),
-      CollectionItem.find({ siteId, status: 'published', deletedAt: null, 'data.title': regex }).select('slug data.title').limit(15).lean()
-    ]);
+        path: { $regex: /\/programme\/|\/academics\/programme|\/program/i }
+      };
+      if (queryText) {
+        const regex = new RegExp(escapeRegex(queryText), 'i');
+        pageFilter.$and = [{ $or: [{ title: regex }, { path: regex }] }];
+      }
 
-    res.json({
-      results: [
-        ...pages.map((p) => ({ type: 'page', title: p.title, url: p.path })),
-        ...items.map((i) => ({ type: 'item', title: i.data?.title || i.slug, url: `/items/${i.slug}` }))
-      ]
-    });
+      const pages = await Page.find(pageFilter)
+        .select('title path')
+        .sort({ title: 1 })
+        .limit(20)
+        .lean();
+
+      const seenUrls = new Set(results.map((r) => r.url));
+      for (const pg of pages) {
+        if (seenUrls.has(pg.path)) continue;
+        // Skip sub-tab duplicates unless specifically matching query
+        if (!queryText && /\/(syllabus|result|faculty|activities)\//i.test(pg.path)) continue;
+        seenUrls.add(pg.path);
+        const cleanTitle = String(pg.title || pg.path).split('|')[0].trim();
+        results.push({
+          type: 'program',
+          title: cleanTitle || pg.path,
+          subtitle: 'Program Page',
+          url: pg.path
+        });
+        if (results.length >= 20) break;
+      }
+    }
+
+    res.json({ results });
   })
 );
 
@@ -189,6 +233,85 @@ publicSiteRouter.get(
       status: statusFilter,
       deletedAt: null
     }).lean();
+
+    if (!page && reqPath.startsWith('/programs/')) {
+      const progSlug = reqPath.replace(/^\/programs\//, '').split('/')[0];
+      const program = await Program.findOne({
+        siteId: site._id,
+        slug: progSlug,
+        ...(isPreview ? {} : { status: 'published' })
+      }).lean();
+
+      if (program) {
+        const esc = (s) =>
+          String(s || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        const highlightsHtml = (program.highlights || []).length
+          ? `<div style="margin-top:24px;"><h2 style="font-size:20px;font-weight:700;color:#0f172a;margin-bottom:12px;">Program Highlights</h2><ul style="padding-left:20px;line-height:1.8;color:#334155;">${program.highlights
+              .map((h) => `<li>${esc(h)}</li>`)
+              .join('')}</ul></div>`
+          : '';
+        const syllabusBtn = program.syllabusUrl
+          ? `<a href="${esc(program.syllabusUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:11px 22px;background:#991b1b;color:#fff;font-weight:600;border-radius:8px;text-decoration:none;margin-right:12px;">Download Syllabus (PDF)</a>`
+          : '';
+
+        const syntheticHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(
+          program.name
+        )} | ${esc(site.name)}</title></head><body style="margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#1e293b;">
+<div style="background:#991b1b;color:#fff;padding:42px 24px;">
+  <div style="max-width:960px;margin:0 auto;">
+    <a href="/sites/${esc(domain)}/" style="color:#fecaca;text-decoration:none;font-size:13px;">&larr; Back to Home</a>
+    <div style="margin-top:12px;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#fde68a;">${esc(
+      program.level
+    )} &bull; ${esc(program.stream)}</div>
+    <h1 style="margin:8px 0 0;font-size:34px;font-weight:800;">${esc(program.name)}</h1>
+  </div>
+</div>
+<main style="max-width:960px;margin:32px auto;padding:0 24px 48px;">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:28px;">
+    <div style="background:#fff;padding:16px;border-radius:12px;border:1px solid #e2e8f0;"><div style="font-size:12px;color:#64748b;">Duration</div><div style="font-size:16px;font-weight:700;margin-top:4px;">${esc(
+      program.duration || 'As per University norms'
+    )}</div></div>
+    <div style="background:#fff;padding:16px;border-radius:12px;border:1px solid #e2e8f0;"><div style="font-size:12px;color:#64748b;">Intake Capacity</div><div style="font-size:16px;font-weight:700;margin-top:4px;">${esc(
+      program.intake || 'As per norms'
+    )}</div></div>
+    <div style="background:#fff;padding:16px;border-radius:12px;border:1px solid #e2e8f0;"><div style="font-size:12px;color:#64748b;">Fee Structure</div><div style="font-size:16px;font-weight:700;margin-top:4px;">${esc(
+      program.fees || 'As per College / University norms'
+    )}</div></div>
+  </div>
+  <div style="background:#fff;padding:28px;border-radius:16px;border:1px solid #e2e8f0;">
+    ${
+      program.imageUrl
+        ? `<img src="${esc(program.imageUrl)}" alt="${esc(
+            program.name
+          )}" style="width:100%;max-height:360px;object-fit:cover;border-radius:12px;margin-bottom:20px;" />`
+        : ''
+    }
+    <h2 style="font-size:20px;font-weight:700;color:#0f172a;margin:0 0 10px;">About the Program</h2>
+    <p style="line-height:1.7;color:#334155;margin:0 0 20px;">${esc(
+      program.description || `${program.name} offered under ${program.stream}.`
+    )}</p>
+    ${
+      program.eligibility
+        ? `<div style="padding:14px 16px;background:#f8fafc;border-left:4px solid #991b1b;border-radius:6px;margin-bottom:20px;"><strong>Eligibility:</strong> ${esc(
+            program.eligibility
+          )}</div>`
+        : ''
+    }
+    ${highlightsHtml}
+    <div style="margin-top:28px;padding-top:20px;border-top:1px solid #e2e8f0;">
+      ${syllabusBtn}
+      <a href="/sites/${esc(domain)}/contact" style="display:inline-block;padding:11px 22px;background:#0f172a;color:#fff;font-weight:600;border-radius:8px;text-decoration:none;">Admission Inquiry</a>
+    </div>
+  </div>
+</main>
+</body></html>`;
+        return res.type('text/html').send(syntheticHtml);
+      }
+    }
 
     if (!page) {
       const notFoundPage = await Page.findOne({ siteId: site._id, is404: true, deletedAt: null }).lean();

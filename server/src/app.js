@@ -30,6 +30,7 @@ import editorToolsRoutes from './routes/editorTools.js';
 import departmentsRoutes from './routes/departments.js';
 import approvalsRoutes from './routes/approvals.js';
 import auditRoutes from './routes/audit.js';
+import programsRoutes from './routes/programs.js';
 import { publicApiRouter, publicSiteRouter } from './routes/public.js';
 
 export function getAllowedOrigins() {
@@ -157,6 +158,7 @@ export function createApp() {
   app.use('/api', editorToolsRoutes);
   app.use('/api/departments', departmentsRoutes);
   app.use('/api', approvalsRoutes);
+  app.use('/api', programsRoutes);
   app.use('/api/audit-logs', auditRoutes);
 
   // Public site renderer under /sites/:domain/*

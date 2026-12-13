@@ -21,6 +21,7 @@ const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m
 const Trash = lazy(() => import('./pages/Trash').then((m) => ({ default: m.Trash })));
 const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
 const AuditLogs = lazy(() => import('./pages/AuditLogs').then((m) => ({ default: m.AuditLogs })));
+const Programs = lazy(() => import('./pages/Programs').then((m) => ({ default: m.Programs })));
 
 function PageLoader() {
   return (
@@ -75,6 +76,7 @@ export function App() {
             <Route index element={<Dashboard />} />
             <Route path="clone" element={<CloneWizard />} />
             <Route path="pages" element={<PagesList />} />
+            <Route path="programs" element={<Programs />} />
             <Route path="approvals" element={<Approvals />} />
             <Route path="collections" element={<Collections />} />
             <Route path="media" element={<MediaLibrary />} />
