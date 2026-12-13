@@ -10,7 +10,12 @@ import {
   Image as ImageIcon,
   Plus,
   Sparkles,
-  RotateCcw
+  RotateCcw,
+  Table2,
+  Images,
+  ClipboardList,
+  Video,
+  FileUp
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useToastStore } from '../ui/Toast';
@@ -25,9 +30,24 @@ const TAG_LABELS = {
   h4: 'Small Heading',
   p: 'Paragraph',
   li: 'List / Menu Item',
+  ul: 'Bullet List',
+  ol: 'Numbered List',
   span: 'Text',
   div: 'Box / Container',
-  section: 'Section'
+  section: 'Section',
+  table: 'Table',
+  tr: 'Table Row',
+  td: 'Table Cell',
+  th: 'Table Header Cell',
+  form: 'Form',
+  input: 'Form Input',
+  textarea: 'Text Area',
+  select: 'Dropdown Field',
+  label: 'Field Label',
+  iframe: 'Video / Embed',
+  video: 'Video',
+  details: 'Expandable FAQ',
+  summary: 'FAQ Title'
 };
 
 export function ElementInspector({
@@ -53,8 +73,23 @@ export function ElementInspector({
   const [imgHeight, setImgHeight] = useState('auto');
   const [imgFit, setImgFit] = useState('cover');
   const [showMediaPicker, setShowMediaPicker] = useState(false);
+  const [mediaPickerMode, setMediaPickerMode] = useState('replace_image');
   const [mediaList, setMediaList] = useState([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [videoUrl, setVideoUrl] = useState('');
+
+  // Form field editing & creation state
+  const [editFieldLabel, setEditFieldLabel] = useState('');
+  const [editFieldPlaceholder, setEditFieldPlaceholder] = useState('');
+  const [editFieldRequired, setEditFieldRequired] = useState(false);
+  const [editFieldType, setEditFieldType] = useState('text');
+  const [editFieldOptions, setEditFieldOptions] = useState('');
+
+  const [newFieldType, setNewFieldType] = useState('text');
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
+  const [newFieldRequired, setNewFieldRequired] = useState(false);
+  const [newFieldOptions, setNewFieldOptions] = useState('');
 
   useEffect(() => {
     if (!info) return;
@@ -62,11 +97,19 @@ export function ElementInspector({
     setHref(info.href || '');
     setSrc(info.src || '');
     setAlt(info.alt || '');
+    setVideoUrl(info.videoSrc || '');
     setColor(info.styles?.color || '');
     setBgColor(info.styles?.backgroundColor || '');
-    setFontSize(info.styles?.fontSize || 16);
+    setFontSize(parseInt(info.styles?.fontSize, 10) || 16);
     setTextAlign(info.styles?.textAlign || 'left');
     setPadding('');
+    if (info.formInfo?.hasField) {
+      setEditFieldLabel(info.formInfo.labelText || '');
+      setEditFieldPlaceholder(info.formInfo.placeholder || '');
+      setEditFieldRequired(Boolean(info.formInfo.required));
+      setEditFieldType(info.formInfo.fieldType || 'text');
+      setEditFieldOptions((info.formInfo.options || []).join('\n'));
+    }
   }, [selectedElement?.blockId, JSON.stringify(selectedElement?.elementPath)]);
 
   if (!selectedElement || !info) {
@@ -97,14 +140,30 @@ export function ElementInspector({
     }
   };
 
-  const openMediaLibrary = async () => {
+  const openMediaLibrary = async (mode = 'replace_image') => {
     if (!siteId) return;
     try {
       const { data } = await api.get(`/sites/${siteId}/media`);
       setMediaList(data.media || []);
+      setMediaPickerMode(mode);
       setShowMediaPicker(true);
     } catch {
       addToast('Could not load media library', 'error');
+    }
+  };
+
+  const handleUploadDocument = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !siteId) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const { data } = await api.post(`/sites/${siteId}/media`, formData);
+      setHref(data.media.url);
+      await onAction('update_element', { updates: { href: data.media.url } });
+      addToast('Document attached to link!', 'success');
+    } catch (err) {
+      addToast(err.response?.data?.error?.message || 'Document upload failed', 'error');
     }
   };
 
@@ -246,6 +305,11 @@ export function ElementInspector({
                 placeholder="https://... or /about"
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
               />
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer">
+                <FileUp className="w-3.5 h-3.5 text-brand-600" />
+                Attach PDF / Document
+                <input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" onChange={handleUploadDocument} className="hidden" />
+              </label>
             </div>
           )}
           <button
@@ -277,7 +341,7 @@ export function ElementInspector({
             </label>
             <button
               type="button"
-              onClick={openMediaLibrary}
+              onClick={() => openMediaLibrary('replace_image')}
               className="py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
               From Library
@@ -429,6 +493,364 @@ export function ElementInspector({
         </div>
       )}
 
+      {/* Video Editing */}
+      {(info.tagName === 'iframe' || info.tagName === 'video') && (
+        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-3">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[#17365D] uppercase tracking-wider">
+            <Video className="w-3.5 h-3.5 text-brand-600" />
+            Video Settings
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              YouTube, Vimeo, or Video Link
+            </label>
+            <input
+              type="text"
+              value={videoUrl}
+              onChange={(e) => setVideoUrl(e.target.value)}
+              placeholder="https://www.youtube.com/watch?v=..."
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAction('update_element', { updates: { src: videoUrl } })}
+            className="w-full py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
+          >
+            Update Video Link
+          </button>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-600 mb-1">Video Height</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {['280px', '400px', '520px'].map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => applyStyle({ width: '100%', height: h })}
+                  className="py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-[11px] text-slate-700"
+                >
+                  {h}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Table Controls */}
+      {info.insideTable && (
+        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#17365D] uppercase tracking-wider">
+              <Table2 className="w-3.5 h-3.5 text-brand-600" />
+              Table Rows &amp; Columns
+            </div>
+            {info.tableInfo && (
+              <span className="text-[11px] text-slate-400">
+                {info.tableInfo.rowCount}×{info.tableInfo.colCount}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('add_table_row', { position: 'before' })}
+              className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700"
+            >
+              + Row Above
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('add_table_row', { position: 'after' })}
+              className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700"
+            >
+              + Row Below
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('add_table_column', { position: 'before' })}
+              className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700"
+            >
+              + Column Left
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('add_table_column', { position: 'after' })}
+              className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700"
+            >
+              + Column Right
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Delete this table row?')) onAction('delete_table_row');
+              }}
+              className="py-1.5 px-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-medium text-rose-700"
+            >
+              Delete Row
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Delete this table column?')) onAction('delete_table_column');
+              }}
+              className="py-1.5 px-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-medium text-rose-700"
+            >
+              Delete Column
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Banner / Carousel Slide Controls */}
+      {info.insideCarousel && (
+        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#17365D] uppercase tracking-wider">
+              <Images className="w-3.5 h-3.5 text-brand-600" />
+              Banner / Carousel Slides
+            </div>
+            {info.carouselInfo && (
+              <span className="text-[11px] text-slate-400">
+                Slide {info.carouselInfo.slideIndex + 1} of {info.carouselInfo.slideCount}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('add_carousel_slide')}
+              className="col-span-2 py-2 px-3 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold"
+            >
+              + Add Another Banner Slide
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => openMediaLibrary('add_carousel_slide')}
+              className="col-span-2 py-1.5 px-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700"
+            >
+              + Add Slide With Library Picture
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('move_carousel_slide', { direction: -1 })}
+              className="py-1.5 px-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] text-slate-700"
+            >
+              Move Slide Left
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAction('move_carousel_slide', { direction: 1 })}
+              className="py-1.5 px-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] text-slate-700"
+            >
+              Move Slide Right
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Remove this banner slide?')) onAction('delete_carousel_slide');
+              }}
+              className="col-span-2 py-1.5 px-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-medium text-rose-700"
+            >
+              Delete This Slide
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Form & Fields Controls */}
+      {info.insideForm && (
+        <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-3">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[#17365D] uppercase tracking-wider">
+            <ClipboardList className="w-3.5 h-3.5 text-brand-600" />
+            Form &amp; Fields
+          </div>
+
+          {info.formInfo?.hasField && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="text-[11px] font-bold text-slate-700 uppercase">Edit Selected Field</div>
+              <input
+                type="text"
+                value={editFieldLabel}
+                onChange={(e) => setEditFieldLabel(e.target.value)}
+                placeholder="Field Label"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+              />
+              {info.formInfo.controlTag !== 'select' && (
+                <input
+                  type="text"
+                  value={editFieldPlaceholder}
+                  onChange={(e) => setEditFieldPlaceholder(e.target.value)}
+                  placeholder="Placeholder hint"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                />
+              )}
+              {info.formInfo.controlTag === 'input' && (
+                <select
+                  value={editFieldType}
+                  onChange={(e) => setEditFieldType(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                >
+                  <option value="text">Text</option>
+                  <option value="email">Email</option>
+                  <option value="tel">Phone Number</option>
+                  <option value="number">Number</option>
+                  <option value="date">Date</option>
+                  <option value="file">File Upload</option>
+                  <option value="checkbox">Checkbox</option>
+                </select>
+              )}
+              {info.formInfo.controlTag === 'select' && (
+                <textarea
+                  rows={3}
+                  value={editFieldOptions}
+                  onChange={(e) => setEditFieldOptions(e.target.value)}
+                  placeholder="One option per line"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                />
+              )}
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={editFieldRequired}
+                  onChange={(e) => setEditFieldRequired(e.target.checked)}
+                />
+                Required field
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    onAction('update_form_field', {
+                      updates: {
+                        label: editFieldLabel,
+                        placeholder: editFieldPlaceholder,
+                        required: editFieldRequired,
+                        fieldType: editFieldType,
+                        options: editFieldOptions
+                      }
+                    })
+                  }
+                  className="col-span-2 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
+                >
+                  Save Field Changes
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onAction('move_form_field', { direction: -1 })}
+                  className="py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-700"
+                >
+                  Move Up
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onAction('move_form_field', { direction: 1 })}
+                  className="py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-700"
+                >
+                  Move Down
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm('Remove this field from the form?')) onAction('delete_form_field');
+                  }}
+                  className="col-span-2 py-1 rounded-lg border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700"
+                >
+                  Delete This Field
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="text-[11px] font-bold text-slate-700 uppercase">Add New Field to Form</div>
+            <select
+              value={newFieldType}
+              onChange={(e) => setNewFieldType(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+            >
+              <option value="text">Short Text</option>
+              <option value="email">Email Address</option>
+              <option value="tel">Phone Number</option>
+              <option value="number">Number</option>
+              <option value="date">Date</option>
+              <option value="textarea">Long Text / Message</option>
+              <option value="select">Dropdown Options</option>
+              <option value="checkbox">Checkbox</option>
+              <option value="file">File Upload</option>
+            </select>
+            <input
+              type="text"
+              value={newFieldLabel}
+              onChange={(e) => setNewFieldLabel(e.target.value)}
+              placeholder="Field label (e.g. Department)"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+            />
+            {newFieldType === 'select' ? (
+              <textarea
+                rows={2}
+                value={newFieldOptions}
+                onChange={(e) => setNewFieldOptions(e.target.value)}
+                placeholder="Options (comma or new line separated)"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+              />
+            ) : newFieldType !== 'checkbox' && newFieldType !== 'file' ? (
+              <input
+                type="text"
+                value={newFieldPlaceholder}
+                onChange={(e) => setNewFieldPlaceholder(e.target.value)}
+                placeholder="Placeholder hint (optional)"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+              />
+            ) : null}
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={newFieldRequired}
+                onChange={(e) => setNewFieldRequired(e.target.checked)}
+              />
+              Required field
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                await onAction('add_form_field', {
+                  fieldType: newFieldType,
+                  label: newFieldLabel.trim() || 'New Field',
+                  placeholder: newFieldPlaceholder,
+                  required: newFieldRequired,
+                  options: newFieldOptions
+                });
+                setNewFieldLabel('');
+                setNewFieldPlaceholder('');
+                setNewFieldOptions('');
+                setNewFieldRequired(false);
+              }}
+              className="w-full py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold"
+            >
+              + Add Field to Form
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Colors & Appearance */}
       <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-sm space-y-3.5">
         <div className="text-xs font-bold text-[#17365D] uppercase tracking-wider">Colors &amp; Style</div>
@@ -570,7 +992,12 @@ export function ElementInspector({
             { type: 'button', label: 'Button' },
             { type: 'image', label: 'Picture' },
             { type: 'link', label: 'Link' },
-            { type: 'divider', label: 'Line' }
+            { type: 'divider', label: 'Line' },
+            { type: 'table', label: 'Table' },
+            { type: 'form', label: 'Form' },
+            { type: 'video', label: 'Video' },
+            { type: 'list', label: 'List' },
+            { type: 'accordion', label: 'FAQ Item' }
           ].map((item) => (
             <button
               key={item.type}
@@ -607,10 +1034,15 @@ export function ElementInspector({
                   type="button"
                   onClick={async () => {
                     const chosen = m.webpUrl || m.url;
-                    setSrc(chosen);
                     setShowMediaPicker(false);
-                    await onAction('update_element', { updates: { src: chosen } });
-                    addToast('Picture updated!', 'success');
+                    if (mediaPickerMode === 'add_carousel_slide') {
+                      await onAction('add_carousel_slide', { updates: { src: chosen, alt: m.alt || 'Banner slide' } });
+                      addToast('Banner slide added!', 'success');
+                    } else {
+                      setSrc(chosen);
+                      await onAction('update_element', { updates: { src: chosen } });
+                      addToast('Picture updated!', 'success');
+                    }
                   }}
                   className="border border-slate-200 rounded-xl overflow-hidden hover:border-brand-500 bg-slate-50"
                 >

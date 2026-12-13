@@ -98,5 +98,102 @@ export const SECTION_TEMPLATES = [
     <a href="/contact" style="display: inline-block; padding: 10px 24px; background-color: #dc2626; color: #ffffff; font-weight: 600; border-radius: 8px; text-decoration: none;">Contact Us</a>
   </div>
 </section>`
+  },
+  {
+    key: 'data-table',
+    name: 'Data Table',
+    type: 'section',
+    description: 'Clean table where you can click any cell to add/remove rows and columns.',
+    html: `<section style="padding: 40px 24px; background-color: #ffffff; color: #1e293b;">
+  <div style="max-width: 1140px; margin: 0 auto;">
+    <h2 style="font-size: 26px; font-weight: 700; margin: 0 0 16px; color: #0f172a;">Schedule &amp; Details</h2>
+    <div style="overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; font-size: 14px;">
+        <thead>
+          <tr style="background-color: #991b1b; color: #ffffff;">
+            <th style="padding: 12px; border: 1px solid #cbd5e1; text-align: left;">Sr. No.</th>
+            <th style="padding: 12px; border: 1px solid #cbd5e1; text-align: left;">Title / Program</th>
+            <th style="padding: 12px; border: 1px solid #cbd5e1; text-align: left;">Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding: 10px 12px; border: 1px solid #cbd5e1;">1</td>
+            <td style="padding: 10px 12px; border: 1px solid #cbd5e1;">Item One</td>
+            <td style="padding: 10px 12px; border: 1px solid #cbd5e1;">Click any cell to edit, or add rows and columns.</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px 12px; border: 1px solid #cbd5e1;">2</td>
+            <td style="padding: 10px 12px; border: 1px solid #cbd5e1;">Item Two</td>
+            <td style="padding: 10px 12px; border: 1px solid #cbd5e1;">Sample description text.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>`
+  },
+  {
+    key: 'contact-form',
+    name: 'Inquiry / Contact Form',
+    type: 'form',
+    description: 'Working form where you can add, edit, or remove fields anytime.',
+    html: `<section style="padding: 48px 24px; background-color: #f8fafc; color: #1e293b;">
+  <div style="max-width: 680px; margin: 0 auto;">
+    <form method="post" style="padding: 28px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px;">
+      <h2 style="font-size: 24px; font-weight: 700; margin: 0 0 8px; color: #0f172a;">Send Us a Message</h2>
+      <p style="font-size: 14px; margin: 0 0 20px; color: #475569;">Fill in your details below and our office will get back to you.</p>
+      <div class="mb-3" style="margin-bottom: 14px;">
+        <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Full Name</label>
+        <input type="text" name="name" placeholder="Enter your full name" required style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
+      </div>
+      <div class="mb-3" style="margin-bottom: 14px;">
+        <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Email Address</label>
+        <input type="email" name="email" placeholder="you@example.com" required style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
+      </div>
+      <div class="mb-3" style="margin-bottom: 14px;">
+        <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Phone Number</label>
+        <input type="tel" name="phone" placeholder="+91 98765 43210" style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;" />
+      </div>
+      <div class="mb-3" style="margin-bottom: 18px;">
+        <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Message</label>
+        <textarea name="message" rows="4" placeholder="Write your message here..." style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;"></textarea>
+      </div>
+      <button type="submit" style="padding: 11px 26px; background-color: #991b1b; color: #ffffff; border: 0; border-radius: 8px; font-weight: 600; font-size: 14px; cursor: pointer;">Submit Inquiry</button>
+    </form>
+  </div>
+</section>`
+  },
+  {
+    key: 'video-embed',
+    name: 'Video Showcase',
+    type: 'section',
+    description: 'Embed a YouTube, Vimeo, or MP4 video with title and description.',
+    html: `<section style="padding: 48px 24px; background-color: #ffffff; color: #1e293b;">
+  <div style="max-width: 900px; margin: 0 auto; text-align: center;">
+    <h2 style="font-size: 28px; font-weight: 700; margin: 0 0 10px; color: #0f172a;">Campus Video</h2>
+    <p style="font-size: 15px; margin: 0 0 24px; color: #475569;">Click the video below to paste any YouTube or Vimeo link.</p>
+    <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Campus Video" style="width: 100%; height: 440px; border: 0; border-radius: 12px;" allowfullscreen></iframe>
+  </div>
+</section>`
+  },
+  {
+    key: 'faq-accordion',
+    name: 'FAQ / Expandable Questions',
+    type: 'section',
+    description: 'Collapsible questions and answers — click any item to duplicate or edit.',
+    html: `<section style="padding: 48px 24px; background-color: #f8fafc; color: #1e293b;">
+  <div style="max-width: 860px; margin: 0 auto;">
+    <h2 style="font-size: 28px; font-weight: 700; margin: 0 0 20px; color: #0f172a;">Frequently Asked Questions</h2>
+    <details style="margin: 0 0 12px; padding: 14px 18px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+      <summary style="font-weight: 600; font-size: 15px; cursor: pointer; color: #0f172a;">How do I apply for admission?</summary>
+      <p style="margin: 10px 0 0; font-size: 14px; line-height: 1.6; color: #475569;">Visit the Admissions page and follow the online registration instructions.</p>
+    </details>
+    <details style="margin: 0 0 12px; padding: 14px 18px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+      <summary style="font-weight: 600; font-size: 15px; cursor: pointer; color: #0f172a;">What documents are required?</summary>
+      <p style="margin: 10px 0 0; font-size: 14px; line-height: 1.6; color: #475569;">Marksheets, transfer certificate, identity proof, and passport-size photographs.</p>
+    </details>
+  </div>
+</section>`
   }
 ];

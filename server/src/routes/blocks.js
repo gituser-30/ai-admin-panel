@@ -97,9 +97,13 @@ router.post(
 
 router.post(
   '/blocks/:id/dom-action',
+  requirePermission(PERMISSIONS.BLOCKS_UPDATE),
   asyncHandler(async (req, res) => {
     const block = await Block.findById(req.params.id);
     if (!block) throw new AppError('Section not found', 404, 'BLOCK_NOT_FOUND');
+
+    assertSiteAccess(req.user, block.siteId);
+    await assertBlockDepartmentScope(req.user, block);
 
     const { template, schema, content } = applyDomAction(block, req.body);
     block.template = template;
@@ -280,33 +284,7 @@ router.post(
   })
 );
 
-router.post(
-  '/blocks/:id/dom-action',
-  asyncHandler(async (req, res) => {
-    const block = await Block.findById(req.params.id);
-    if (!block) throw new AppError('Section not found', 404, 'BLOCK_NOT_FOUND');
 
-    const { template, schema, content } = applyDomAction(block, req.body);
-    block.template = template;
-    block.schema = schema;
-    block.content = content;
-    block.version += 1;
-    await block.save();
-
-    await Version.create({
-      siteId: block.siteId,
-      entityType: 'block',
-      entityId: block._id,
-      snapshot: block.toObject(),
-      note: `Visual edit on "${block.name}" (${req.body.action})`,
-      createdBy: req.user._id
-    });
-
-    invalidateSiteCache(block.siteId);
-    await logAudit({ userId: req.user._id, siteId: block.siteId, action: 'block.update', entityType: 'block', entityId: block._id, details: { name: block.name }, ip: req.ip });
-    res.json({ block });
-  })
-);
 
 router.get(
   '/sites/:id/block-library',

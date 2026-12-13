@@ -261,7 +261,7 @@ export function PageEditor() {
         ...extra
       });
       setBlocks((prev) => prev.map((b) => (b._id === data.block._id ? data.block : b)));
-      if (action === 'delete_element') {
+      if (action.startsWith('delete_')) {
         setSelectedElement(null);
       }
       setIframeKey((k) => k + 1);

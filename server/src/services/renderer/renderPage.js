@@ -115,6 +115,71 @@ const EDIT_OVERLAY_SCRIPT = `
       rawHref = rawHref.replace(/^\\/sites\\/[^/]+/, '') || '/';
     }
 
+    var parentChildren = target.parentElement ? Array.prototype.slice.call(target.parentElement.children) : [target];
+    var indexInParent = Math.max(0, parentChildren.indexOf(target));
+
+    var tableEl = target.closest('table');
+    var trEl = target.closest('tr');
+    var cellEl = target.closest('td, th');
+    var tableInfo = null;
+    if (tableEl) {
+      var allRows = tableEl.querySelectorAll('tr');
+      var refRow = trEl || allRows[0];
+      var refCells = refRow ? refRow.querySelectorAll('td, th') : [];
+      tableInfo = {
+        rowCount: allRows.length,
+        colCount: refCells.length,
+        rowIndex: trEl ? Array.prototype.indexOf.call(allRows, trEl) : 0,
+        colIndex: cellEl && refRow ? Array.prototype.indexOf.call(refCells, cellEl) : 0
+      };
+    }
+
+    var slideEl = target.closest('.carousel-item, .swiper-slide, .slick-slide');
+    var carouselRoot = target.closest('.carousel, .swiper, .slick-slider, [data-carousel], [style*="scroll-snap-type"]');
+    if (!slideEl && carouselRoot) {
+      var directSlide = target;
+      while (directSlide && directSlide.parentElement && directSlide.parentElement !== carouselRoot) {
+        directSlide = directSlide.parentElement;
+      }
+      if (directSlide && directSlide.parentElement === carouselRoot) slideEl = directSlide;
+    }
+    var carouselInfo = null;
+    if (slideEl && slideEl.parentElement) {
+      var slides = slideEl.parentElement.children;
+      carouselInfo = {
+        slideCount: slides.length,
+        slideIndex: Array.prototype.indexOf.call(slides, slideEl)
+      };
+    }
+
+    var formEl = target.closest('form');
+    var formInfo = null;
+    if (formEl) {
+      var fieldWrap = target.closest('.form-group, .mb-3, .field, .form-field') || target;
+      var ctrl = /^(input|select|textarea)$/i.test(tag) ? target : (fieldWrap.querySelector('input, select, textarea') || null);
+      var lbl = tag === 'label' ? target : fieldWrap.querySelector('label');
+      var opts = [];
+      if (ctrl && ctrl.tagName.toLowerCase() === 'select') {
+        opts = Array.prototype.map.call(ctrl.querySelectorAll('option'), function(o) { return (o.textContent || o.value || '').trim(); });
+      }
+      formInfo = {
+        hasField: Boolean(ctrl),
+        controlTag: ctrl ? ctrl.tagName.toLowerCase() : '',
+        fieldType: ctrl ? (ctrl.getAttribute('type') || ctrl.tagName.toLowerCase()) : '',
+        labelText: lbl ? (lbl.textContent || '').trim() : '',
+        placeholder: ctrl ? (ctrl.getAttribute('placeholder') || '') : '',
+        required: ctrl ? ctrl.hasAttribute('required') : false,
+        options: opts
+      };
+    }
+
+    var videoSrc = '';
+    if (tag === 'iframe') videoSrc = target.getAttribute('src') || '';
+    else if (tag === 'video') {
+      var srcTag = target.querySelector('source');
+      videoSrc = target.getAttribute('src') || (srcTag ? srcTag.getAttribute('src') || '' : '');
+    }
+
     window.parent.postMessage({
       type: 'AICMS_SELECT_ELEMENT',
       blockId: blockId,
@@ -122,11 +187,20 @@ const EDIT_OVERLAY_SCRIPT = `
       info: {
         tagName: tag,
         text: textVal.trim(),
+        hasChildren: target.children.length > 0,
         href: rawHref,
         src: tag === 'img' ? (target.getAttribute('src') || '') : '',
         alt: tag === 'img' ? (target.getAttribute('alt') || '') : '',
-        insideListItem: Boolean(target.closest('li')),
-        siblingCount: target.parentElement ? target.parentElement.children.length : 1,
+        videoSrc: videoSrc,
+        inListItem: Boolean(target.closest('li')),
+        insideTable: Boolean(tableEl),
+        tableInfo: tableInfo,
+        insideCarousel: Boolean(slideEl || carouselRoot),
+        carouselInfo: carouselInfo,
+        insideForm: Boolean(formEl),
+        formInfo: formInfo,
+        indexInParent: indexInParent,
+        siblingCount: parentChildren.length,
         styles: {
           color: rgbToHex(cs.color),
           backgroundColor: rgbToHex(cs.backgroundColor),
@@ -144,7 +218,7 @@ const EDIT_OVERLAY_SCRIPT = `
     if (!blockEl || e.target === blockEl) return;
     var target = e.target;
     var tag = target.tagName.toLowerCase();
-    if (!/^(h[1-6]|p|span|a|button|li|td|th|label|strong|em|div)$/.test(tag)) return;
+    if (!/^(h[1-6]|p|span|a|button|li|td|th|label|strong|em|div|summary)$/.test(tag)) return;
     if (target.children.length > 0 && tag === 'div') return;
 
     e.preventDefault();
