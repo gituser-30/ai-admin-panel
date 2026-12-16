@@ -18,7 +18,10 @@ import {
   Palette,
   Send,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Search,
+  ExternalLink,
+  Pencil
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
@@ -57,6 +60,12 @@ export function PageEditor() {
   const [iframeKey, setIframeKey] = useState(1);
   const [previewWidth, setPreviewWidth] = useState(800);
   const [showSectionsSidebar, setShowSectionsSidebar] = useState(true);
+  const [sectionSearch, setSectionSearch] = useState('');
+  const [fieldSearch, setFieldSearch] = useState('');
+  const [addSectionSearch, setAddSectionSearch] = useState('');
+  const [showPageSettings, setShowPageSettings] = useState(false);
+  const [editPageTitle, setEditPageTitle] = useState('');
+  const [editPagePath, setEditPagePath] = useState('');
 
   const iframeRef = useRef(null);
   const previewContainerRef = useRef(null);
@@ -226,27 +235,45 @@ export function PageEditor() {
     setIframeKey((k) => k + 1);
   };
 
+  const getSmartInsertIndex = () => {
+    if (selectedBlockId) {
+      const selIdx = blocks.findIndex((b) => b._id === selectedBlockId);
+      if (selIdx !== -1 && blocks[selIdx].type !== 'footer') {
+        return selIdx + 1;
+      }
+    }
+    const footerIdx = blocks.findIndex((b) => b.type === 'footer');
+    return footerIdx !== -1 ? footerIdx : blocks.length;
+  };
+
   const addSectionFromLibrary = async (libBlockId) => {
     const { data } = await api.post(`/blocks/${libBlockId}/duplicate`);
-    const next = [...blocks, data.block];
+    const insertIdx = getSmartInsertIndex();
+    const next = [...blocks];
+    next.splice(insertIdx, 0, data.block);
     setBlocks(next);
     await api.put(`/pages/${pageId}/blocks`, { blockIds: next.map((b) => b._id) });
     setSelectedBlockId(data.block._id);
     setShowAddSection(false);
+    setAddSectionSearch('');
     setIframeKey((k) => k + 1);
     addToast('Section added!', 'success');
   };
 
   const addSectionFromTemplate = async (templateKey) => {
+    const insertIdx = getSmartInsertIndex();
     const { data } = await api.post('/blocks', {
       siteId: currentSite._id,
       pageId,
-      templateKey
+      templateKey,
+      insertIndex: insertIdx
     });
-    const next = [...blocks, data.block];
+    const next = [...blocks];
+    next.splice(insertIdx, 0, data.block);
     setBlocks(next);
     setSelectedBlockId(data.block._id);
     setShowAddSection(false);
+    setAddSectionSearch('');
     setIframeKey((k) => k + 1);
     addToast('New section added!', 'success');
   };
@@ -313,7 +340,30 @@ export function PageEditor() {
           </button>
           <div className="h-5 w-px bg-slate-200" />
           <div>
-            <div className="text-sm font-bold text-slate-900">{page.title}</div>
+            <div className="flex items-center gap-1.5">
+              <div className="text-sm font-bold text-slate-900">{page.title}</div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditPageTitle(page.title || '');
+                  setEditPagePath(page.path || '');
+                  setShowPageSettings(true);
+                }}
+                title="Edit page title or web address"
+                className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+              <a
+                href={`/sites/${currentSite.domain}${page.path}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open live page in new tab"
+                className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
             <div className="text-[11px] text-slate-400">{page.path}</div>
           </div>
         </div>
@@ -420,8 +470,27 @@ export function PageEditor() {
                 </button>
               </div>
             </div>
+            <div className="px-3 py-2 border-b border-[#E2E8F0] bg-white">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={sectionSearch}
+                  onChange={(e) => setSectionSearch(e.target.value)}
+                  placeholder="Find a section..."
+                  className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            </div>
             <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
-            {blocks.map((b, idx) => (
+            {blocks
+              .map((b, idx) => ({ b, idx }))
+              .filter(({ b }) =>
+                !sectionSearch.trim() ||
+                (b.name || '').toLowerCase().includes(sectionSearch.toLowerCase()) ||
+                (b.type || '').toLowerCase().includes(sectionSearch.toLowerCase())
+              )
+              .map(({ b, idx }) => (
               <div
                 key={b._id}
                 onClick={() => setSelectedBlockId(b._id)}
@@ -607,16 +676,39 @@ export function PageEditor() {
                     Click any item on the preview and use the &quot;Selected Item&quot; tab to edit it.
                   </div>
                 ) : (
-                  selectedBlock.schema.map((field) => (
-                    <FieldRenderer
-                      key={field.key}
-                      field={field}
-                      value={selectedBlock.content?.[field.key]}
-                      onChange={(val) => updateField(field.key, val)}
-                      pages={allPages}
-                      siteId={currentSite._id}
-                    />
-                  ))
+                  <>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={fieldSearch}
+                        onChange={(e) => setFieldSearch(e.target.value)}
+                        placeholder="Search fields or text (e.g. NAAC, title, link)..."
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      />
+                    </div>
+                    {selectedBlock.schema
+                      .filter((field) => {
+                        if (!fieldSearch.trim()) return true;
+                        const q = fieldSearch.toLowerCase();
+                        const valStr = JSON.stringify(selectedBlock.content?.[field.key] || '').toLowerCase();
+                        return (
+                          (field.label || '').toLowerCase().includes(q) ||
+                          (field.key || '').toLowerCase().includes(q) ||
+                          valStr.includes(q)
+                        );
+                      })
+                      .map((field) => (
+                        <FieldRenderer
+                          key={field.key}
+                          field={field}
+                          value={selectedBlock.content?.[field.key]}
+                          onChange={(val) => updateField(field.key, val)}
+                          pages={allPages}
+                          siteId={currentSite._id}
+                        />
+                      ))}
+                  </>
                 )}
               </>
             )}
@@ -656,9 +748,26 @@ export function PageEditor() {
               </button>
             </div>
 
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={addSectionSearch}
+                onChange={(e) => setAddSectionSearch(e.target.value)}
+                placeholder="Search sections (e.g. table, gallery, form, notice, faculty)..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+            </div>
+
             <div className="overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
               {addTab === 'templates'
-                ? sectionTemplates.map((tpl) => (
+                ? sectionTemplates
+                    .filter((tpl) => {
+                      if (!addSectionSearch.trim()) return true;
+                      const q = addSectionSearch.toLowerCase();
+                      return tpl.name.toLowerCase().includes(q) || tpl.description.toLowerCase().includes(q);
+                    })
+                    .map((tpl) => (
                     <button
                       key={tpl.key}
                       onClick={() => addSectionFromTemplate(tpl.key)}
@@ -668,7 +777,13 @@ export function PageEditor() {
                       <div className="text-xs text-slate-500 mt-1">{tpl.description}</div>
                     </button>
                   ))
-                : libraryBlocks.map((lb) => (
+                : libraryBlocks
+                    .filter((lb) => {
+                      if (!addSectionSearch.trim()) return true;
+                      const q = addSectionSearch.toLowerCase();
+                      return (lb.name || '').toLowerCase().includes(q) || (lb.type || '').toLowerCase().includes(q);
+                    })
+                    .map((lb) => (
                     <button
                       key={lb._id}
                       onClick={() => addSectionFromLibrary(lb._id)}
@@ -680,6 +795,64 @@ export function PageEditor() {
                   ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Quick Page Title & URL Modal */}
+      {showPageSettings && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const { data } = await api.patch(`/pages/${pageId}`, {
+                  title: editPageTitle.trim(),
+                  path: editPagePath.trim()
+                });
+                setPage(data.page);
+                setShowPageSettings(false);
+                addToast('Page details updated!', 'success');
+              } catch (err) {
+                addToast(err.response?.data?.error?.message || 'Could not update page', 'error');
+              }
+            }}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
+          >
+            <h3 className="text-lg font-bold text-slate-900">Page Title &amp; Web Address</h3>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Page Title</label>
+              <input
+                required
+                value={editPageTitle}
+                onChange={(e) => setEditPageTitle(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Web Address (URL Path)</label>
+              <input
+                required
+                value={editPagePath}
+                onChange={(e) => setEditPagePath(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPageSettings(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

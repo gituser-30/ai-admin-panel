@@ -75,6 +75,8 @@ export function ElementInspector({
   const [showMediaPicker, setShowMediaPicker] = useState(false);
   const [mediaPickerMode, setMediaPickerMode] = useState('replace_image');
   const [mediaList, setMediaList] = useState([]);
+  const [pageLinkSearch, setPageLinkSearch] = useState('');
+  const [mediaSearch, setMediaSearch] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [videoUrl, setVideoUrl] = useState('');
 
@@ -284,6 +286,13 @@ export function ElementInspector({
           {info.tagName === 'a' && (
             <div className="space-y-1.5 pt-1">
               <label className="block text-xs font-semibold text-slate-700">Where should this link go?</label>
+              <input
+                type="text"
+                value={pageLinkSearch}
+                onChange={(e) => setPageLinkSearch(e.target.value)}
+                placeholder="Search pages (e.g. gallery, bms, admission)..."
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-slate-50"
+              />
               <select
                 value={pages.some((p) => p.path === href) ? href : '__custom__'}
                 onChange={(e) => {
@@ -292,11 +301,17 @@ export function ElementInspector({
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
               >
                 <option value="__custom__">Custom web address / email / phone</option>
-                {pages.map((p) => (
-                  <option key={p._id} value={p.path}>
-                    Page: {p.title} ({p.path})
-                  </option>
-                ))}
+                {pages
+                  .filter((p) => {
+                    if (!pageLinkSearch.trim()) return true;
+                    const q = pageLinkSearch.toLowerCase();
+                    return (p.title || '').toLowerCase().includes(q) || (p.path || '').toLowerCase().includes(q);
+                  })
+                  .map((p) => (
+                    <option key={p._id} value={p.path}>
+                      Page: {p.title} ({p.path})
+                    </option>
+                  ))}
               </select>
               <input
                 type="text"
@@ -927,8 +942,24 @@ export function ElementInspector({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-slate-600 mb-1">Alignment</label>
-          <div className="grid grid-cols-3 gap-1.5">
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">Text Weight &amp; Alignment</label>
+          <div className="grid grid-cols-5 gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyStyle({ fontWeight: '700' })}
+              className="py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold"
+              title="Bold"
+            >
+              B
+            </button>
+            <button
+              type="button"
+              onClick={() => applyStyle({ fontWeight: '400' })}
+              className="py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs"
+              title="Normal weight"
+            >
+              N
+            </button>
             {[
               { key: 'left', Icon: AlignLeft },
               { key: 'center', Icon: AlignCenter },
@@ -997,7 +1028,8 @@ export function ElementInspector({
             { type: 'form', label: 'Form' },
             { type: 'video', label: 'Video' },
             { type: 'list', label: 'List' },
-            { type: 'accordion', label: 'FAQ Item' }
+            { type: 'accordion', label: 'FAQ Item' },
+            { type: 'card', label: 'Info Card' }
           ].map((item) => (
             <button
               key={item.type}
@@ -1027,8 +1059,25 @@ export function ElementInspector({
                 Close
               </button>
             </div>
+            <input
+              type="text"
+              value={mediaSearch}
+              onChange={(e) => setMediaSearch(e.target.value)}
+              placeholder="Search pictures by name..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+            />
             <div className="overflow-y-auto grid grid-cols-3 sm:grid-cols-4 gap-3">
-              {mediaList.map((m) => (
+              {mediaList
+                .filter((m) => {
+                  if (!mediaSearch.trim()) return true;
+                  const q = mediaSearch.toLowerCase();
+                  return (
+                    (m.originalFilename || '').toLowerCase().includes(q) ||
+                    (m.alt || '').toLowerCase().includes(q) ||
+                    (m.url || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((m) => (
                 <button
                   key={m._id}
                   type="button"

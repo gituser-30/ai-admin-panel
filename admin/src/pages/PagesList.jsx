@@ -33,6 +33,8 @@ export function PagesList() {
   const [newTitle, setNewTitle] = useState('');
   const [newPath, setNewPath] = useState('');
   const [copyFromPageId, setCopyFromPageId] = useState('');
+  const [starterTemplateKey, setStarterTemplateKey] = useState('page-banner');
+  const [includeSiteShell, setIncludeSiteShell] = useState(true);
   const [showSync, setShowSync] = useState(false);
   const [syncMaxPages, setSyncMaxPages] = useState(300);
   const [syncTargetUrl, setSyncTargetUrl] = useState('');
@@ -119,7 +121,9 @@ export function PagesList() {
       const { data } = await api.post(`/sites/${currentSite._id}/pages`, {
         title: newTitle,
         path: newPath,
-        copyFromPageId: copyFromPageId || undefined
+        copyFromPageId: copyFromPageId || undefined,
+        starterTemplateKey: copyFromPageId ? undefined : starterTemplateKey,
+        includeSiteShell
       });
       setShowNew(false);
       setNewTitle('');
@@ -278,7 +282,14 @@ export function PagesList() {
               <input
                 required
                 value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNewTitle(val);
+                  if (!newPath || newPath === '/' + newTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) {
+                    const slug = val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                    setNewPath(slug ? `/${slug}` : '');
+                  }
+                }}
                 placeholder="About Us"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
@@ -294,21 +305,45 @@ export function PagesList() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Start From Layout (optional)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Starter Layout</label>
               <select
-                value={copyFromPageId}
-                onChange={(e) => setCopyFromPageId(e.target.value)}
+                value={copyFromPageId ? `copy:${copyFromPageId}` : starterTemplateKey}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v.startsWith('copy:')) {
+                    setCopyFromPageId(v.slice(5));
+                  } else {
+                    setCopyFromPageId('');
+                    setStarterTemplateKey(v);
+                  }
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
               >
-                <option value="">Blank page</option>
+                <option value="page-banner">Standard Page (Banner + Title)</option>
+                <option value="notice-board">Notices &amp; Circulars Page</option>
+                <option value="photo-gallery">Photo Gallery Page</option>
+                <option value="faculty-cards">Faculty &amp; Staff Profiles Page</option>
+                <option value="data-table">Table / Schedule Page</option>
+                <option value="contact-form">Inquiry / Contact Form Page</option>
+                <option value="blank">Blank Page</option>
                 {pages.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    Copy layout from: {p.title}
+                  <option key={p._id} value={`copy:${p._id}`}>
+                    Copy existing: {p.title}
                   </option>
                 ))}
               </select>
             </div>
           </div>
+          {!copyFromPageId && (
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={includeSiteShell}
+                onChange={(e) => setIncludeSiteShell(e.target.checked)}
+              />
+              Automatically include College Header, Navigation Bar &amp; Footer
+            </label>
+          )}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowNew(false)} className="px-4 py-2 rounded-xl border text-sm">
               Cancel

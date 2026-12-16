@@ -195,5 +195,113 @@ export const SECTION_TEMPLATES = [
     </details>
   </div>
 </section>`
+  },
+  {
+    key: 'page-banner',
+    name: 'Page Title Banner',
+    type: 'hero',
+    description: 'Clean page header banner with title and short description — great for starting a new page.',
+    html: `<section style="padding: 44px 24px; background-color: #991b1b; color: #ffffff;">
+  <div style="max-width: 1140px; margin: 0 auto;">
+    <h1 style="font-size: 34px; font-weight: 700; margin: 0 0 8px;">Page Title</h1>
+    <p style="font-size: 16px; margin: 0; opacity: 0.9;">Write a short introduction or subtitle for this page.</p>
+  </div>
+</section>`
+  },
+  {
+    key: 'notice-board',
+    name: 'Notices & Circulars List',
+    type: 'section',
+    description: 'Dated notices and announcements with downloadable PDF links.',
+    html: `<section style="padding: 40px 24px; background-color: #ffffff; color: #1e293b;">
+  <div style="max-width: 1000px; margin: 0 auto;">
+    <h2 style="font-size: 26px; font-weight: 700; margin: 0 0 18px; color: #0f172a;">Latest Notices &amp; Circulars</h2>
+    <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px;">
+      <li style="padding: 16px; border: 1px solid #e2e8f0; border-left: 4px solid #991b1b; border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+        <div>
+          <div style="font-size: 12px; color: #64748b; font-weight: 600;">16 Dec 2026</div>
+          <div style="font-size: 15px; font-weight: 700; color: #0f172a;">Important Academic Notice Title</div>
+        </div>
+        <a href="#" style="display: inline-block; padding: 8px 16px; background-color: #991b1b; color: #ffffff; font-size: 13px; font-weight: 600; border-radius: 8px; text-decoration: none;">Download PDF</a>
+      </li>
+      <li style="padding: 16px; border: 1px solid #e2e8f0; border-left: 4px solid #991b1b; border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+        <div>
+          <div style="font-size: 12px; color: #64748b; font-weight: 600;">10 Dec 2026</div>
+          <div style="font-size: 15px; font-weight: 700; color: #0f172a;">Examination Schedule Circular</div>
+        </div>
+        <a href="#" style="display: inline-block; padding: 8px 16px; background-color: #991b1b; color: #ffffff; font-size: 13px; font-weight: 600; border-radius: 8px; text-decoration: none;">Download PDF</a>
+      </li>
+    </ul>
+  </div>
+</section>`
+  },
+  {
+    key: 'photo-gallery',
+    name: 'Photo Gallery Grid',
+    type: 'gallery',
+    description: 'Responsive photo grid — click any photo to upload, resize, or add more photos.',
+    html: `<section style="padding: 48px 24px; background-color: #f8fafc; color: #1e293b;">
+  <div style="max-width: 1140px; margin: 0 auto;">
+    <h2 style="font-size: 28px; font-weight: 700; text-align: center; margin: 0 0 24px; color: #0f172a;">Campus Photo Gallery</h2>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px;">
+      <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <img src="https://placehold.co/600x400/e2e8f0/334155?text=Photo+1" alt="Gallery photo 1" style="width: 100%; height: 220px; object-fit: cover; display: block;" />
+        <p style="padding: 12px 16px; margin: 0; font-size: 14px; font-weight: 600; color: #1e293b;">Event Caption One</p>
+      </div>
+      <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <img src="https://placehold.co/600x400/e2e8f0/334155?text=Photo+2" alt="Gallery photo 2" style="width: 100%; height: 220px; object-fit: cover; display: block;" />
+        <p style="padding: 12px 16px; margin: 0; font-size: 14px; font-weight: 600; color: #1e293b;">Event Caption Two</p>
+      </div>
+      <div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <img src="https://placehold.co/600x400/e2e8f0/334155?text=Photo+3" alt="Gallery photo 3" style="width: 100%; height: 220px; object-fit: cover; display: block;" />
+        <p style="padding: 12px 16px; margin: 0; font-size: 14px; font-weight: 600; color: #1e293b;">Event Caption Three</p>
+      </div>
+    </div>
+  </div>
+</section>`
+  },
+  {
+    key: 'faculty-cards',
+    name: 'Faculty & Staff Profiles',
+    type: 'cards',
+    description: 'Faculty member cards with photo, name, designation, and qualification.',
+    html: `<section style="padding: 48px 24px; background-color: #ffffff; color: #1e293b;">
+  <div style="max-width: 1140px; margin: 0 auto;">
+    <h2 style="font-size: 28px; font-weight: 700; text-align: center; margin: 0 0 28px; color: #0f172a;">Faculty Members</h2>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px;">
+      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; text-align: center;">
+        <img src="https://placehold.co/200x200/cbd5e1/334155?text=Photo" alt="Faculty member" style="width: 110px; height: 110px; object-fit: cover; border-radius: 9999px; margin: 0 auto 12px; display: block;" />
+        <h3 style="font-size: 17px; font-weight: 700; margin: 0 0 4px; color: #0f172a;">Prof. Full Name</h3>
+        <div style="font-size: 13px; font-weight: 600; color: #991b1b; margin-bottom: 6px;">Assistant Professor</div>
+        <p style="font-size: 13px; margin: 0; color: #475569;">M.Com, NET, Ph.D.</p>
+      </div>
+      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; text-align: center;">
+        <img src="https://placehold.co/200x200/cbd5e1/334155?text=Photo" alt="Faculty member" style="width: 110px; height: 110px; object-fit: cover; border-radius: 9999px; margin: 0 auto 12px; display: block;" />
+        <h3 style="font-size: 17px; font-weight: 700; margin: 0 0 4px; color: #0f172a;">Prof. Full Name</h3>
+        <div style="font-size: 13px; font-weight: 600; color: #991b1b; margin-bottom: 6px;">Head of Department</div>
+        <p style="font-size: 13px; margin: 0; color: #475569;">M.Sc., M.Phil.</p>
+      </div>
+    </div>
+  </div>
+</section>`
+  },
+  {
+    key: 'map-contact',
+    name: 'Campus Address & Map',
+    type: 'section',
+    description: 'College address, phone, email, and embedded Google Map.',
+    html: `<section style="padding: 48px 24px; background-color: #ffffff; color: #1e293b;">
+  <div style="max-width: 1140px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 28px; align-items: stretch;">
+    <div style="flex: 1 1 320px; padding: 24px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px;">
+      <h2 style="font-size: 24px; font-weight: 700; margin: 0 0 14px; color: #0f172a;">Visit Our Campus</h2>
+      <p style="font-size: 14px; line-height: 1.7; margin: 0 0 10px; color: #334155;"><strong>Address:</strong> Kharkar Alley, Thane (W), Maharashtra 400601</p>
+      <p style="font-size: 14px; line-height: 1.7; margin: 0 0 10px; color: #334155;"><strong>Phone:</strong> +91 22 2533 0000</p>
+      <p style="font-size: 14px; line-height: 1.7; margin: 0; color: #334155;"><strong>Email:</strong> info@nktt.edu.in</p>
+    </div>
+    <div style="flex: 1 1 400px; min-height: 280px;">
+      <iframe src="https://maps.google.com/maps?q=NKT%20College%20Thane&t=&z=15&ie=UTF8&iwloc=&output=embed" title="Campus Map" style="width: 100%; height: 300px; border: 0; border-radius: 12px;" loading="lazy"></iframe>
+    </div>
+  </div>
+</section>`
   }
 ];

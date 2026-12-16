@@ -17,6 +17,8 @@ import {
 import { PERMISSIONS } from '../config/permissions.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 import { logAudit } from '../utils/audit.js';
+import { templatizeBlock } from '../services/clone/06-templatizer.js';
+import { SECTION_TEMPLATES } from '../services/editor/sectionTemplates.js';
 
 const router = Router();
 router.use(authenticate);
@@ -67,6 +69,8 @@ router.post(
       title: z.string().min(1).max(150),
       path: z.string().min(1).max(200),
       copyFromPageId: z.string().optional(),
+      includeSiteShell: z.boolean().optional().default(true),
+      starterTemplateKey: z.string().optional().default('page-banner'),
       departmentId: z.string().nullable().optional()
     })
   }),
@@ -109,6 +113,55 @@ router.post(
           }
         }
       }
+    } else {
+      // Include header/navbar + starter section + footer so new pages match the college site
+      let headerBlocks = [];
+      let footerBlocks = [];
+      if (req.body.includeSiteShell !== false) {
+        const homePage = await Page.findOne({ siteId: req.params.id, path: '/', deletedAt: null }).lean()
+          || await Page.findOne({ siteId: req.params.id, deletedAt: null }).lean();
+        if (homePage?.blockIds?.length) {
+          const homeBlocks = await Block.find({ _id: { $in: homePage.blockIds } }).lean();
+          const byId = new Map(homeBlocks.map((b) => [String(b._id), b]));
+          for (const bId of homePage.blockIds) {
+            const b = byId.get(String(bId));
+            if (!b) continue;
+            if (b.type === 'header' || b.type === 'navbar') {
+              const { _id, createdAt, updatedAt, ...rest } = b;
+              const copy = b.isGlobal ? b : await Block.create({ ...rest, version: 1 });
+              headerBlocks.push(copy._id);
+            } else if (b.type === 'footer') {
+              const { _id, createdAt, updatedAt, ...rest } = b;
+              const copy = b.isGlobal ? b : await Block.create({ ...rest, version: 1 });
+              footerBlocks.push(copy._id);
+            }
+          }
+        }
+      }
+
+      const midBlocks = [];
+      const tplKey = req.body.starterTemplateKey || 'page-banner';
+      if (tplKey !== 'blank') {
+        const tpl = SECTION_TEMPLATES.find((t) => t.key === tplKey) || SECTION_TEMPLATES.find((t) => t.key === 'page-banner');
+        if (tpl) {
+          const renderedHtml = tpl.html.replace('>Page Title<', `>${req.body.title}<`);
+          const { template, schema, content } = templatizeBlock(renderedHtml, tpl.name);
+          const created = await Block.create({
+            siteId: req.params.id,
+            type: tpl.type,
+            name: tpl.name,
+            template,
+            schema,
+            content,
+            isGlobal: false,
+            locked: false,
+            version: 1
+          });
+          midBlocks.push(created._id);
+        }
+      }
+
+      blockIds = [...headerBlocks, ...midBlocks, ...footerBlocks];
     }
 
     const count = await Page.countDocuments({ siteId: req.params.id });

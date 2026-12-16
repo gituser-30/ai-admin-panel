@@ -82,7 +82,11 @@ const INSERT_SNIPPETS = {
   accordion: `<details style="margin: 10px 0; padding: 12px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
   <summary style="font-weight: 600; font-size: 15px; cursor: pointer; color: #0f172a;">Click to expand question or topic</summary>
   <p style="margin: 10px 0 0; font-size: 14px; line-height: 1.6; color: #475569;">Write the answer or detailed information here.</p>
-</details>`
+</details>`,
+  card: `<div style="margin: 12px 0; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+  <h3 style="margin: 0 0 8px; font-size: 18px; font-weight: 700; color: #0f172a;">Card Title</h3>
+  <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #475569;">Click to edit this card content or add a button/image inside.</p>
+</div>`
 };
 
 function normalizeVideoUrl(rawUrl) {
