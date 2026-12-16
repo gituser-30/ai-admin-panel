@@ -37,6 +37,29 @@ async function assertBlockDepartmentScope(user, block) {
   }
 }
 
+async function propagateSharedSiteBlock(block) {
+  if (!['footer', 'navbar', 'header'].includes(block.type)) return 0;
+  const res = await Block.updateMany(
+    {
+      siteId: block.siteId,
+      _id: { $ne: block._id },
+      type: block.type,
+      name: block.name
+    },
+    {
+      $set: {
+        template: block.template,
+        schema: block.schema,
+        content: block.content,
+        css: block.css,
+        hidden: block.hidden
+      },
+      $inc: { version: 1 }
+    }
+  );
+  return res.modifiedCount || 0;
+}
+
 router.get(
   '/section-templates',
   asyncHandler(async (_req, res) => {
@@ -111,6 +134,7 @@ router.post(
     block.content = content;
     block.version += 1;
     await block.save();
+    await propagateSharedSiteBlock(block);
 
     await Version.create({
       siteId: block.siteId,
