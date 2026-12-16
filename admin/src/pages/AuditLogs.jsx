@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScrollText, Search, RefreshCw, ShieldAlert } from 'lucide-react';
 import { api } from '../api/client';
+import { ErrorState } from '@/components/common/ErrorState';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 
 function getActionBadge(action = '') {
@@ -25,10 +26,12 @@ export function AuditLogs() {
   const [logs, setLogs] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [visibleCount, setVisibleCount] = useState(15);
 
   const load = async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const params = new URLSearchParams();
       if (currentSite?._id) params.set('siteId', currentSite._id);
@@ -39,6 +42,7 @@ export function AuditLogs() {
       setVisibleCount(15);
     } catch {
       setLogs([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -136,6 +140,12 @@ export function AuditLogs() {
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-400">
                     Loading audit logs...
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={6} className="p-4">
+                    <ErrorState title="We could not load the activity log" onRetry={load} />
                   </td>
                 </tr>
               ) : logs.length === 0 ? (

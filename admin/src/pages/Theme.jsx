@@ -3,6 +3,10 @@ import { RotateCcw, Save, Check, ChevronDown, ChevronUp, ExternalLink, Palette }
 import { api } from '../api/client';
 import { useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
+import { useConfirm } from '@/components/common/confirm';
+import { ErrorState } from '@/components/common/ErrorState';
+import { getErrorMessage } from '@/lib/api';
+import { useUnsavedGuard } from '@/components/settings/useUnsavedGuard';
 
 const COLOR_PRESETS = [
   {
@@ -90,9 +94,17 @@ export function Theme() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [previewKey, setPreviewKey] = useState(1);
   const addToast = useToastStore((s) => s.addToast);
+  const confirm = useConfirm();
+  const [loadError, setLoadError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedGuard(dirty);
+  const editDesign = (fn) => { setDirty(true); setDesign(fn); };
+  const editCssVars = (fn) => { setDirty(true); setCssVars(fn); };
 
   useEffect(() => {
     if (!currentSite) return;
+    setLoadError('');
     api.get(`/sites/${currentSite._id}/theme`).then(({ data }) => {
       setCssVars(data.theme?.cssVariables || {});
       setDesign({
@@ -103,14 +115,16 @@ export function Theme() {
         fontFamily: data.theme?.design?.fontFamily || '',
         buttonRadius: data.theme?.design?.buttonRadius || ''
       });
-    });
-  }, [currentSite?._id]);
+      setDirty(false);
+    }).catch((err) => setLoadError(getErrorMessage(err, 'We could not load your colors and fonts.')));
+  }, [currentSite?._id, retryKey]);
 
   const handleSave = async () => {
     setSaving(true);
     try {
       await api.patch(`/sites/${currentSite._id}/theme`, { cssVariables: cssVars, design });
       setPreviewKey((k) => k + 1);
+      setDirty(false);
       addToast('Design saved and updated across your entire website!', 'success');
     } catch (err) {
       addToast(err.response?.data?.error?.message || 'Could not save design', 'error');
@@ -120,8 +134,15 @@ export function Theme() {
   };
 
   const handleReset = async () => {
-    if (!window.confirm('Reset all colors, fonts, and button shapes back to the default NKTT design?')) return;
-    const { data } = await api.post(`/sites/${currentSite._id}/theme/reset`);
+    const ok = await confirm({ title: 'Reset the design?', description: 'All colors, fonts, and button shapes go back to the default NKTT design on the live website.', confirmLabel: 'Reset design', destructive: true });
+    if (!ok) return;
+    let data;
+    try {
+      ({ data } = await api.post(`/sites/${currentSite._id}/theme/reset`));
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Could not reset the design.'), 'error');
+      return;
+    }
     setCssVars(data.theme?.cssVariables || {});
     setDesign({
       backgroundColor: '',
@@ -136,7 +157,7 @@ export function Theme() {
   };
 
   const applyPreset = (preset) => {
-    setDesign((prev) => ({
+    editDesign((prev) => ({
       ...prev,
       backgroundColor: preset.backgroundColor,
       textColor: preset.textColor,
@@ -145,6 +166,7 @@ export function Theme() {
     }));
   };
 
+  if (loadError) return <ErrorState title="We could not load this page" message={loadError} onRetry={() => setRetryKey((k) => k + 1)} />;
   if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   const colorVars = Object.entries(cssVars).filter(
@@ -259,7 +281,7 @@ export function Theme() {
                     <input
                       type="color"
                       value={design[item.key] || '#ffffff'}
-                      onChange={(e) => setDesign((d) => ({ ...d, [item.key]: e.target.value }))}
+                      onChange={(e) => editDesign((d) => ({ ...d, [item.key]: e.target.value }))}
                       className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer shrink-0"
                     />
                   </div>
@@ -269,7 +291,7 @@ export function Theme() {
                         <button
                           key={swatch}
                           type="button"
-                          onClick={() => setDesign((d) => ({ ...d, [item.key]: swatch }))}
+                          onClick={() => editDesign((d) => ({ ...d, [item.key]: swatch }))}
                           className={`w-5 h-5 rounded-full border ${
                             design[item.key] === swatch ? 'ring-2 ring-brand-500 border-white' : 'border-slate-300'
                           }`}
@@ -281,7 +303,7 @@ export function Theme() {
                     {design[item.key] && (
                       <button
                         type="button"
-                        onClick={() => setDesign((d) => ({ ...d, [item.key]: '' }))}
+                        onClick={() => editDesign((d) => ({ ...d, [item.key]: '' }))}
                         className="text-[11px] text-slate-400 hover:text-slate-700"
                       >
                         Reset
@@ -306,7 +328,7 @@ export function Theme() {
                     <button
                       key={f.label}
                       type="button"
-                      onClick={() => setDesign((d) => ({ ...d, fontFamily: f.value }))}
+                      onClick={() => editDesign((d) => ({ ...d, fontFamily: f.value }))}
                       className={`text-left p-3 rounded-xl border transition-colors ${
                         selected
                           ? 'border-brand-600 bg-brand-50/40'
@@ -335,7 +357,7 @@ export function Theme() {
                     <button
                       key={r.label}
                       type="button"
-                      onClick={() => setDesign((d) => ({ ...d, buttonRadius: r.value }))}
+                      onClick={() => editDesign((d) => ({ ...d, buttonRadius: r.value }))}
                       className={`p-2.5 rounded-xl border text-center space-y-1.5 ${
                         selected
                           ? 'border-brand-600 bg-brand-50/40'
@@ -381,7 +403,7 @@ export function Theme() {
                       <input
                         type="color"
                         value={val}
-                        onChange={(e) => setCssVars((prev) => ({ ...prev, [key]: e.target.value }))}
+                        onChange={(e) => editCssVars((prev) => ({ ...prev, [key]: e.target.value }))}
                         className="w-9 h-7 rounded border cursor-pointer"
                       />
                     </div>

@@ -19,6 +19,11 @@ import {
 import { api } from '../api/client';
 import { useSiteStore, useAuthStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
+import { useConfirm } from '@/components/common/confirm';
+import { ErrorState } from '@/components/common/ErrorState';
+import { getErrorMessage } from '@/lib/api';
+import { hasPermission } from '@/utils/permissions';
+import { useUnsavedGuard } from '@/components/settings/useUnsavedGuard';
 
 function makeId() {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -139,7 +144,8 @@ function MenuTreeItem({
   onMove,
   onIndent,
   onOutdent,
-  onDelete
+  onDelete,
+  canEdit = true
 }) {
   const [editing, setEditing] = useState(false);
   const [editLabel, setEditLabel] = useState(item.label || '');
@@ -150,6 +156,7 @@ function MenuTreeItem({
   const [quickLabel, setQuickLabel] = useState('');
   const [quickUrl, setQuickUrl] = useState('');
 
+  const confirm = useConfirm();
   const hasChildren = Array.isArray(item.children) && item.children.length > 0;
   const isExpanded = expanded[item.id] ?? depth === 0;
 
@@ -252,7 +259,8 @@ function MenuTreeItem({
               {hasChildren ? (
                 <button
                   type="button"
-                  onClick={() => onToggleExpand(item.id)}
+                  aria-expanded={isExpanded}
+                  onClick={() => onToggleExpand(item.id, depth === 0)}
                   className="p-1 rounded hover:bg-slate-100 text-slate-500"
                   title={isExpanded ? 'Collapse sub-menus' : 'Expand sub-menus'}
                 >
@@ -277,7 +285,7 @@ function MenuTreeItem({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1">
+            {canEdit && <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
                 onClick={() => setAddingMode(addingMode === 'child' ? null : 'child')}
@@ -304,6 +312,7 @@ function MenuTreeItem({
                 }}
                 className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
                 title="Edit text or link"
+                aria-label="Edit text or link"
               >
                 <Edit2 className="w-3.5 h-3.5" />
               </button>
@@ -313,6 +322,7 @@ function MenuTreeItem({
                 onClick={() => onMove(item.id, -1)}
                 className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30"
                 title="Move up / left"
+                aria-label="Move up / left"
               >
                 <ArrowUp className="w-3.5 h-3.5" />
               </button>
@@ -322,6 +332,7 @@ function MenuTreeItem({
                 onClick={() => onMove(item.id, 1)}
                 className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30"
                 title="Move down / right"
+                aria-label="Move down / right"
               >
                 <ArrowDown className="w-3.5 h-3.5" />
               </button>
@@ -331,6 +342,7 @@ function MenuTreeItem({
                   onClick={() => onIndent(item.id)}
                   className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
                   title="Make this a sub-menu of the item above"
+                  aria-label="Make this a sub-menu of the item above"
                 >
                   <CornerDownRight className="w-3.5 h-3.5" />
                 </button>
@@ -341,23 +353,24 @@ function MenuTreeItem({
                   onClick={() => onOutdent(item.id)}
                   className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
                   title="Move out to parent level"
+                  aria-label="Move out to parent level"
                 >
                   <CornerUpLeft className="w-3.5 h-3.5" />
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm(`Remove "${item.label}"${hasChildren ? ' and all its sub-menus' : ''}?`)) {
-                    onDelete(item.id);
-                  }
+                aria-label={`Remove ${item.label}`}
+                onClick={async () => {
+                  const ok = await confirm({ title: `Remove "${item.label}"?`, description: hasChildren ? 'Its sub-menus are removed too. Nothing changes on the website until you save.' : 'Nothing changes on the website until you save.', confirmLabel: 'Remove', destructive: true });
+                  if (ok) onDelete(item.id);
                 }}
                 className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
                 title="Delete"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
-            </div>
+            </div>}
           </div>
         )}
 
@@ -428,6 +441,7 @@ function MenuTreeItem({
               onIndent={onIndent}
               onOutdent={onOutdent}
               onDelete={onDelete}
+              canEdit={canEdit}
             />
           ))}
         </div>
@@ -444,6 +458,9 @@ const MENU_DISPLAY_NAMES = {
 export function Menus() {
   const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
+  const confirm = useConfirm();
+  const canEdit = hasPermission(user, 'menus:write');
+  const [loadError, setLoadError] = useState('');
   const [menus, setMenus] = useState([]);
   const [activeMenuId, setActiveMenuId] = useState(null);
   const [items, setItems] = useState([]);
@@ -461,10 +478,18 @@ export function Menus() {
 
   const loadData = async () => {
     if (!currentSite) return;
-    const [menusRes, pagesRes] = await Promise.all([
-      api.get(`/sites/${currentSite._id}/menus`),
-      api.get(`/sites/${currentSite._id}/pages`)
-    ]);
+    setLoadError('');
+    let menusRes;
+    let pagesRes;
+    try {
+      [menusRes, pagesRes] = await Promise.all([
+        api.get(`/sites/${currentSite._id}/menus`),
+        api.get(`/sites/${currentSite._id}/pages`)
+      ]);
+    } catch (err) {
+      setLoadError(getErrorMessage(err, 'We could not load the menus.'));
+      return;
+    }
     const list = menusRes.data.menus || [];
     setMenus(list);
     setPages(pagesRes.data.pages || []);
@@ -483,9 +508,10 @@ export function Menus() {
   useEffect(() => {
     loadData();
   }, [currentSite?._id]);
+  useUnsavedGuard(dirty);
 
-  const selectMenuTab = (menuObj) => {
-    if (dirty && !window.confirm('You have unsaved menu changes. Discard them and switch menu?')) return;
+  const selectMenuTab = async (menuObj) => {
+    if (dirty && !(await confirm({ title: 'Discard unsaved menu changes?', description: 'You changed this menu but did not save. Switching menus loses those changes.', confirmLabel: 'Discard and switch', destructive: true }))) return;
     setActiveMenuId(menuObj._id);
     setItems(menuObj.items || []);
     setDirty(false);
@@ -504,6 +530,10 @@ export function Menus() {
 
     if (placement === 'start') {
       setItems((prev) => [newItem, ...prev]);
+    } else if (placement.startsWith('after:') && !flattenOptions(items).some((n) => n.id === placement.slice(6))) {
+      setItems((prev) => [...prev, newItem]);
+    } else if (placement.startsWith('child:') && !flattenOptions(items).some((n) => n.id === placement.slice(6))) {
+      setItems((prev) => [...prev, newItem]);
     } else if (placement.startsWith('after:')) {
       const targetId = placement.slice(6);
       setItems((prev) => insertAfterNode(prev, targetId, newItem));
@@ -518,6 +548,7 @@ export function Menus() {
     setLabel('');
     setUrl('');
     setNewTab(false);
+    setPlacement('end');
     setDirty(true);
   };
 
@@ -550,8 +581,14 @@ export function Menus() {
   };
 
   const reimportFromSite = async () => {
-    if (!window.confirm('This replaces your saved menus with the links currently in the page header. Any menu changes you made will be lost. Continue?')) return;
-    const { data } = await api.post(`/sites/${currentSite._id}/menus/import`);
+    if (!(await confirm({ title: 'Replace the saved menus?', description: 'This replaces your saved menus with the links currently in the page header. Any menu changes you made will be lost.', confirmLabel: 'Replace menus', destructive: true }))) return;
+    let data;
+    try {
+      ({ data } = await api.post(`/sites/${currentSite._id}/menus/import`));
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Could not reload the menus.'), 'error');
+      return;
+    }
     const list = data.menus || [];
     setMenus(list);
     const active = list.find((m) => m.name === 'main') || list[0];
@@ -563,6 +600,7 @@ export function Menus() {
     addToast('Menus imported from your website!', 'success');
   };
 
+  if (loadError) return <ErrorState title="We could not load the menus" message={loadError} onRetry={loadData} />;
   if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   const flatNodes = flattenOptions(items);
@@ -594,14 +632,14 @@ export function Menus() {
           >
             <ExternalLink className="w-4 h-4" /> View Live
           </a>
-          <button
+          {canEdit && <button
             onClick={saveMenu}
             disabled={saving}
             className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-semibold px-4 py-2 rounded-xl disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             {saving ? 'Publishing...' : dirty ? 'Save & Publish *' : 'Saved'}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -626,12 +664,13 @@ export function Menus() {
       )}
 
       {/* Add Menu Item Anywhere */}
-      <form onSubmit={addItem} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+      {canEdit && <form onSubmit={addItem} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
         <div className="text-sm font-bold text-slate-900">Add a New Menu Item Anywhere</div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Menu Text</label>
+            <label htmlFor="add-label" className="block text-xs font-semibold text-slate-600 mb-1">Menu Text</label>
             <input
+              id="add-label"
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
@@ -704,7 +743,7 @@ export function Menus() {
             <Plus className="w-4 h-4" /> Add Menu Item
           </button>
         </div>
-      </form>
+      </form>}
 
       {/* Menu Tree */}
       <div className="space-y-2">
@@ -722,7 +761,7 @@ export function Menus() {
               depth={0}
               pages={pages}
               expanded={expanded}
-              onToggleExpand={(id) => setExpanded((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }))}
+              onToggleExpand={(id, defaultOpen) => setExpanded((prev) => ({ ...prev, [id]: !(prev[id] ?? defaultOpen) }))}
               onEditSave={(id, patch) => {
                 setItems((prev) => updateTreeNode(prev, id, (n) => ({ ...n, ...patch })));
                 setDirty(true);
@@ -752,6 +791,7 @@ export function Menus() {
                 setItems((prev) => deleteTreeNode(prev, id));
                 setDirty(true);
               }}
+              canEdit={canEdit}
             />
           ))
         )}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Lock, Mail, ArrowRight, AlertCircle, Info } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { BRAND } from '@/config/brand';
@@ -99,7 +99,9 @@ export function Login() {
             {!submitting && <ArrowRight />}
           </Button>
           <p className="text-center text-xs text-muted-foreground">
-            Forgot your password? Ask the NKTT web administrator to help you.
+            <Link to="/forgot-password" className="font-medium text-primary underline">
+              Forgot your password?
+            </Link>
           </p>
         </form>
       </div>

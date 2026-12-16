@@ -23,6 +23,9 @@ import {
 import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { hasPermission } from '../utils/permissions';
+import { ErrorState } from '@/components/common/ErrorState';
+import { Button } from '@/components/ui/button';
+import { ChangePasswordDialog } from '@/components/settings/ChangePasswordDialog';
 
 function formatAccuratePercent(published, total) {
   if (total <= 0 || published <= 0) return '0%';
@@ -120,11 +123,16 @@ export function Dashboard() {
     pendingApprovals: []
   });
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwChanged, setPwChanged] = useState(false);
 
   useEffect(() => {
     if (!currentSite?._id) return;
     let active = true;
     setLoading(true);
+    setLoadError(false);
 
     api
       .get(`/sites/${currentSite._id}/dashboard-stats`)
@@ -138,10 +146,13 @@ export function Dashboard() {
           mediaCount: data.mediaCount ?? 0,
           formsCount: data.formsCount ?? 0,
           recentPages: data.recentPages || [],
-          pendingApprovals: data.pendingApprovals || []
+          pendingApprovals: data.pendingApprovals || [],
+          unreadMessages: data.unreadMessages
         });
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setLoadError(true);
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -149,7 +160,7 @@ export function Dashboard() {
     return () => {
       active = false;
     };
-  }, [currentSite?._id]);
+  }, [currentSite?._id, reloadKey]);
 
   if (!sites.length) {
     return (
@@ -296,6 +307,20 @@ export function Dashboard() {
         </div>
       </div>
 
+      {user?.mustChangePassword && !pwChanged && (
+        <div role="status" className="relative z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <span>You are using a temporary password. Please choose your own.</span>
+          <Button size="sm" onClick={() => setPwOpen(true)}>Change my password</Button>
+        </div>
+      )}
+      {loadError && (
+        <ErrorState className="relative z-10" title="We could not load the numbers" message="The page counts below may be out of date." onRetry={() => setReloadKey((k) => k + 1)} />
+      )}
+      <div className="relative z-10">
+        <Button variant="link" className="h-auto p-0 text-xs" onClick={() => setPwOpen(true)}>Change my password</Button>
+      </div>
+      <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} onDone={() => setPwChanged(true)} />
+
       {/* Four Statistics Cards */}
       <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="group bg-white rounded-2xl border border-[#E2E8F0] border-l-4 border-l-[#2563EB] p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex items-center gap-4">
@@ -324,7 +349,7 @@ export function Dashboard() {
               Unread Messages
             </div>
             <div className="text-2xl font-extrabold text-[#1E293B] leading-tight mt-0.5">
-              {currentSite?.unreadMessages ?? 0}
+              {stats.unreadMessages ?? currentSite?.unreadMessages ?? 0}
             </div>
             <div className="text-xs text-[#64748B] mt-0.5 truncate">
               {formsCount} active form(s)
@@ -452,7 +477,7 @@ export function Dashboard() {
               </div>
             ) : recentPages.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#64748B]">
-                No pages available in your scope.
+                {loadError ? 'Could not load the pages.' : 'No pages available in your scope.'}
               </div>
             ) : (
               recentPages.map((p) => (

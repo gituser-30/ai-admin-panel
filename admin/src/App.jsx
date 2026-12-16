@@ -4,6 +4,8 @@ import { useAuthStore, useSiteStore } from '@/store/authStore';
 import { useConfigStore } from '@/store/configStore';
 import { NAV_ITEMS, canSeeNavItem } from '@/config/navigation';
 import { Login } from '@/pages/Login';
+import { ForgotPassword } from '@/pages/ForgotPassword';
+import { ResetPassword } from '@/pages/ResetPassword';
 import { ToastContainer } from '@/components/ui/Toast';
 import { ConfirmProvider } from '@/components/common/confirm';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
@@ -103,6 +105,8 @@ export function App() {
             <Suspense fallback={<PageLoader />}>
               <Routes>
                 <Route path="/login" element={<Login />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
                 <Route
                   path="/pages/:pageId/edit"
                   element={
