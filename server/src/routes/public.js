@@ -75,6 +75,117 @@ publicApiRouter.post(
   })
 );
 
+// Universal public form submission for cloned & editor-created page forms (Contact Us, Inquiry, Feedback, etc.)
+publicApiRouter.post(
+  '/sites/:siteId/forms/submit',
+  publicFormLimiter,
+  asyncHandler(async (req, res) => {
+    const { siteId } = req.params;
+    const site = await Site.findById(siteId).select('_id name').lean();
+    if (!site) {
+      throw new AppError('Site not found', 404, 'SITE_NOT_FOUND');
+    }
+
+    const body = req.body || {};
+    const formId = body.formId;
+    const pagePath = String(body.pagePath || '/').trim() || '/';
+    const rawFormName = String(body.formName || '').trim();
+    const derivedName =
+      rawFormName ||
+      (pagePath === '/'
+        ? 'Homepage Form'
+        : `${pagePath.replace(/^\/+|\/+$/g, '').replace(/[/_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())} Form`);
+
+    const rawData = body.data && typeof body.data === 'object' ? { ...body.data } : { ...body };
+    delete rawData._hp_field;
+    delete rawData._token;
+    delete rawData.csrf_token;
+    delete rawData.formId;
+    delete rawData.formName;
+    delete rawData.pagePath;
+
+    // Honeypot check
+    if (body._hp_field) {
+      return res.json({ ok: true, message: 'Thank you! Your message has been sent.' });
+    }
+
+    if (Object.keys(rawData).length === 0) {
+      throw new AppError('Please fill in the form before submitting.', 400, 'EMPTY_FORM');
+    }
+
+    let form = null;
+    if (formId && /^[a-f0-9]{24}$/i.test(String(formId))) {
+      form = await FormDef.findOne({ _id: formId, siteId });
+    }
+    if (!form) {
+      form = await FormDef.findOne({ siteId, name: derivedName });
+    }
+    if (!form) {
+      const fields = Object.keys(rawData).map((key) => ({
+        name: key,
+        label: key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        type: /email/i.test(key) ? 'email' : /message|comment|query/i.test(key) ? 'textarea' : 'text',
+        required: false
+      }));
+      form = await FormDef.create({
+        siteId,
+        name: derivedName,
+        fields,
+        successMessage: 'Thank you! Your message has been sent successfully.'
+      });
+    } else {
+      // Ensure any newly added form fields appear in FormDef schema
+      const existingNames = new Set((form.fields || []).map((f) => f.name));
+      let added = false;
+      for (const key of Object.keys(rawData)) {
+        if (!existingNames.has(key)) {
+          form.fields.push({
+            name: key,
+            label: key.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+            type: 'text',
+            required: false
+          });
+          added = true;
+        }
+      }
+      if (added) await form.save();
+    }
+
+    await FormSubmission.create({
+      formId: form._id,
+      siteId: site._id,
+      data: { ...rawData, _pagePath: pagePath },
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
+
+    if (env.SMTP_HOST && Array.isArray(form.emailTo) && form.emailTo.length > 0) {
+      const transporter = nodemailer.createTransport({
+        host: env.SMTP_HOST,
+        port: env.SMTP_PORT || 587,
+        secure: Number(env.SMTP_PORT) === 465,
+        auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined
+      });
+      const bodyLines = Object.entries(rawData)
+        .map(([k, v]) => `${k}: ${String(v)}`)
+        .join('\n');
+      transporter
+        .sendMail({
+          from: env.SMTP_FROM || 'noreply@example.com',
+          to: form.emailTo.join(', '),
+          subject: `New submission: ${form.name}`,
+          text: `A visitor submitted "${form.name}" on ${pagePath}:\n\n${bodyLines}`
+        })
+        .catch(() => {});
+    }
+
+    res.json({
+      ok: true,
+      message: form.successMessage || 'Thank you! Your message has been sent successfully.'
+    });
+  })
+);
+
 // Public blog / page like counter
 publicApiRouter.get(
   '/pages/:pageId/likes',

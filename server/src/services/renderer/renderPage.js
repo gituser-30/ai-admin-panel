@@ -829,6 +829,97 @@ export async function renderFullPage({ site, page, isPreview = false, editOverla
         .catch(function() {});
     });
   }
+
+  // Universal handler for Contact Us, Inquiry, Feedback, and custom page forms
+  document.addEventListener('submit', async function(e) {
+    var form = e.target;
+    if (!form || form.tagName !== 'FORM') return;
+    if (form.querySelector('#search-input') || form.closest('#aicms-chatbot-panel') || form.hasAttribute('data-no-aicms')) {
+      return;
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    var data = {};
+    var fd = new FormData(form);
+    fd.forEach(function(val, key) {
+      if (key === '_token' || key === 'csrf_token' || key === '_hp_field') return;
+      if (val instanceof File) {
+        if (val.name) data[key] = val.name;
+      } else {
+        data[key] = String(val);
+      }
+    });
+
+    // Fallback for any inputs/textareas/selects without a name attribute
+    form.querySelectorAll('input, textarea, select').forEach(function(el, idx) {
+      var type = (el.getAttribute('type') || '').toLowerCase();
+      if (type === 'submit' || type === 'button' || type === 'hidden' || el.name) return;
+      if (type === 'checkbox' && !el.checked) return;
+      var key = el.id || el.getAttribute('placeholder') || ('field_' + (idx + 1));
+      if (el.value) data[key] = el.value;
+    });
+
+    var submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
+    var origBtnText = submitBtn ? (submitBtn.tagName === 'INPUT' ? submitBtn.value : submitBtn.textContent) : '';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      if (submitBtn.tagName === 'INPUT') submitBtn.value = 'Sending...';
+      else submitBtn.textContent = 'Sending...';
+    }
+
+    var statusBox = form.querySelector('.aicms-form-status');
+    if (!statusBox) {
+      statusBox = document.createElement('div');
+      statusBox.className = 'aicms-form-status';
+      statusBox.style.marginTop = '12px';
+      statusBox.style.padding = '10px 14px';
+      statusBox.style.borderRadius = '8px';
+      statusBox.style.fontSize = '14px';
+      statusBox.style.fontWeight = '600';
+      form.appendChild(statusBox);
+    }
+
+    var actionAttr = form.getAttribute('action') || '';
+    var formIdMatch = actionAttr.match(/\\/forms\\/([a-f0-9]{24})\\/submit/i);
+    var headingEl = form.querySelector('h1, h2, h3, h4');
+    var formName = form.getAttribute('data-form-name') || (headingEl ? headingEl.textContent.trim() : '') || document.title.split('|')[0].trim() || 'Website Form';
+    var pagePath = window.location.pathname.replace(/^\\/sites\\/[^/]+/, '') || '/';
+
+    try {
+      var resp = await fetch('/api/public/sites/' + encodeURIComponent(siteId) + '/forms/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          formId: formIdMatch ? formIdMatch[1] : undefined,
+          formName: formName,
+          pagePath: pagePath,
+          data: data
+        })
+      });
+      var json = await resp.json().catch(function() { return {}; });
+      if (!resp.ok) {
+        throw new Error((json.error && json.error.message) || json.message || 'Could not submit form');
+      }
+      statusBox.style.backgroundColor = '#ecfdf5';
+      statusBox.style.color = '#065f46';
+      statusBox.style.border = '1px solid #a7f3d0';
+      statusBox.textContent = json.message || 'Thank you! Your message has been sent.';
+      form.reset();
+    } catch (err) {
+      statusBox.style.backgroundColor = '#fef2f2';
+      statusBox.style.color = '#991b1b';
+      statusBox.style.border = '1px solid #fecaca';
+      statusBox.textContent = err.message || 'Submission failed. Please try again.';
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        if (submitBtn.tagName === 'INPUT') submitBtn.value = origBtnText;
+        else submitBtn.textContent = origBtnText;
+      }
+    }
+  }, true);
 })();
 </script>
 `;
