@@ -17,6 +17,10 @@ import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
 import { hasPermission } from '../utils/permissions';
+import { useConfirm } from '@/components/common/confirm';
+import { ErrorState } from '@/components/common/ErrorState';
+import { errorText } from '@/components/content/helpers';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 const EMPTY_ITEM = { title: '', description: '', date: '', url: '', image: '' };
 
@@ -24,6 +28,17 @@ export function Collections() {
   const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
   const addToast = useToastStore((s) => s.addToast);
+  const confirm = useConfirm();
+  useDocumentTitle('Lists');
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const attempt = async (fn, failMsg) => {
+    if (busy) return false;
+    setBusy(true);
+    try { await fn(); return true; } catch (err) { addToast(errorText(err, failMsg), 'error'); return false; } finally { setBusy(false); }
+  };
+  const canPublishItem = hasPermission(user, 'collection_items:publish');
+  const canUpdateList = hasPermission(user, 'collections:update');
 
   const canCreateList = hasPermission(user, 'collections:create');
   const canDeleteList = hasPermission(user, 'collections:delete');
@@ -48,10 +63,17 @@ export function Collections() {
 
   const loadCollections = async () => {
     if (!currentSite) return;
-    const [colRes, pagesRes] = await Promise.all([
-      api.get(`/sites/${currentSite._id}/collections`),
-      api.get(`/sites/${currentSite._id}/pages`)
-    ]);
+    setLoadError('');
+    let colRes; let pagesRes;
+    try {
+      [colRes, pagesRes] = await Promise.all([
+        api.get(`/sites/${currentSite._id}/collections`),
+        api.get(`/sites/${currentSite._id}/pages`).catch(() => ({ data: { pages: [] } }))
+      ]);
+    } catch (err) {
+      setLoadError(errorText(err, 'We could not load the lists.'));
+      return;
+    }
     const list = colRes.data.collections || [];
     setCollections(list);
     setPages(pagesRes.data.pages || []);
@@ -68,8 +90,13 @@ export function Collections() {
 
   const loadItems = async (colId) => {
     if (!colId) return;
-    const { data } = await api.get(`/collections/${colId}/items`);
-    setItems(data.items || []);
+    try {
+      const { data } = await api.get(`/collections/${colId}/items`);
+      setItems(data.items || []);
+    } catch (err) {
+      setItems([]);
+      addToast(errorText(err, 'We could not load the items.'), 'error');
+    }
   };
 
   useEffect(() => {
@@ -83,18 +110,21 @@ export function Collections() {
   const handleCreateCollection = async (e) => {
     e.preventDefault();
     if (!newColName.trim()) return;
-    const { data } = await api.post(`/sites/${currentSite._id}/collections`, { name: newColName.trim() });
-    setNewColName('');
-    await loadCollections();
-    setSelected(data.collection);
-    addToast('New list created!', 'success');
+    await attempt(async () => {
+      const { data } = await api.post(`/sites/${currentSite._id}/collections`, { name: newColName.trim() });
+      setNewColName('');
+      await loadCollections();
+      setSelected(data.collection);
+      addToast('New list created!', 'success');
+    }, 'Could not create the list.');
   };
 
   const handleDeleteCollection = async (col) => {
-    if (!window.confirm(`Delete list "${col.name}" and all its items?`)) return;
-    await api.delete(`/collections/${col._id}`);
-    addToast('List deleted', 'info');
-    loadCollections();
+    if (!(await confirm({ title: 'Delete this list?', description: `"${col.name}" and all its items will be deleted. Pages that show this list will lose it.`, confirmLabel: 'Delete list', destructive: true }))) return;
+    if (await attempt(() => api.delete(`/collections/${col._id}`), 'Could not delete the list.')) {
+      addToast('List deleted', 'info');
+      loadCollections();
+    }
   };
 
   const handleUploadImage = async (file, setter) => {
@@ -103,34 +133,38 @@ export function Collections() {
     formData.append('file', file);
     try {
       const { data } = await api.post(`/sites/${currentSite._id}/media`, formData);
-      setter((prev) => ({ ...prev, image: data.media.webpUrl || data.media.url }));
+      setter((prev) => ({ ...prev, image: data.media.url }));
       addToast('Picture uploaded!', 'success');
-    } catch {
-      addToast('Upload failed', 'error');
+    } catch (err) {
+      addToast(errorText(err, 'Upload failed.'), 'error');
     }
   };
 
   const handleAddItem = async (e) => {
     e.preventDefault();
     if (!selected || !newItem.title.trim()) return;
-    await api.post(`/collections/${selected._id}/items`, { data: newItem });
-    setNewItem(EMPTY_ITEM);
-    addToast('Item added!', 'success');
-    await Promise.all([loadItems(selected._id), loadCollections()]);
+    await attempt(async () => {
+      await api.post(`/collections/${selected._id}/items`, { data: newItem });
+      setNewItem(EMPTY_ITEM);
+      addToast(canPublishItem ? 'Item added!' : 'Item saved as a draft. Someone with publishing rights must make it live.', 'success');
+      await Promise.all([loadItems(selected._id), loadCollections()]);
+    }, 'Could not add the item.');
   };
 
   const handleSaveEdit = async (itemId) => {
-    await api.patch(`/collections/${selected._id}/items/${itemId}`, { data: editItemData });
-    setEditingItemId(null);
-    addToast('Item updated!', 'success');
-    loadItems(selected._id);
+    if (await attempt(() => api.patch(`/collections/${selected._id}/items/${itemId}`, { data: editItemData }), 'Could not save the item.')) {
+      setEditingItemId(null);
+      addToast('Item updated!', 'success');
+      loadItems(selected._id);
+    }
   };
 
   const handleToggleStatus = async (item) => {
     const nextStatus = item.status === 'published' ? 'draft' : 'published';
-    await api.patch(`/collections/${selected._id}/items/${item._id}`, { status: nextStatus });
-    addToast(nextStatus === 'published' ? 'Item is now Live' : 'Item hidden (Draft)', 'info');
-    loadItems(selected._id);
+    if (await attempt(() => api.patch(`/collections/${selected._id}/items/${item._id}`, { status: nextStatus }), 'Could not change the item.')) {
+      addToast(nextStatus === 'published' ? 'Item is now Live' : 'Item hidden (Draft)', 'info');
+      loadItems(selected._id);
+    }
   };
 
   const handleMoveItem = async (idx, dir) => {
@@ -139,27 +173,32 @@ export function Collections() {
     const reordered = [...items];
     const [moved] = reordered.splice(idx, 1);
     reordered.splice(nextIdx, 0, moved);
+    const before = items;
     setItems(reordered);
-    await api.post(`/collections/${selected._id}/items/reorder`, {
+    const ok = await attempt(() => api.post(`/collections/${selected._id}/items/reorder`, {
       itemIds: reordered.map((i) => i._id)
-    });
+    }), 'Could not save the new order.');
+    if (!ok) setItems(before);
   };
 
   const handleDeleteItem = async (itemId) => {
-    await api.delete(`/collections/${selected._id}/items/${itemId}`);
-    addToast('Item removed', 'info');
-    await Promise.all([loadItems(selected._id), loadCollections()]);
+    if (!(await confirm({ title: 'Delete this item?', description: 'It will disappear from the list and from any page that shows it.', confirmLabel: 'Delete item', destructive: true }))) return;
+    if (await attempt(() => api.delete(`/collections/${selected._id}/items/${itemId}`), 'Could not delete the item.')) {
+      addToast('Item removed', 'info');
+      await Promise.all([loadItems(selected._id), loadCollections()]);
+    }
   };
 
   const handlePlaceOnPage = async (e) => {
     e.preventDefault();
     if (!selected || !targetPageId) return;
-    await api.post(`/collections/${selected._id}/add-to-page`, {
+    if (await attempt(() => api.post(`/collections/${selected._id}/add-to-page`, {
       pageId: targetPageId,
       layout: targetLayout
-    });
-    setShowPlaceModal(false);
-    addToast(`"${selected.name}" added to page! Future edits will auto-update it.`, 'success');
+    }), 'Could not add the list to the page.')) {
+      setShowPlaceModal(false);
+      addToast(`"${selected.name}" added to page! Future edits will auto-update it.`, 'success');
+    }
   };
 
   if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
@@ -173,7 +212,7 @@ export function Collections() {
             Manage repeating content (News, Notices, Faculty, Events, Products) and place them on any page.
           </p>
         </div>
-        {selected && canCreateList && (
+        {selected && canUpdateList && (
           <button
             type="button"
             onClick={() => setShowPlaceModal(true)}
@@ -185,6 +224,7 @@ export function Collections() {
         )}
       </div>
 
+      {loadError && <ErrorState message={loadError} onRetry={loadCollections} />}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left: Lists */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
@@ -234,7 +274,7 @@ export function Collections() {
                 placeholder="New list name (e.g. Notices)"
                 className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs"
               />
-              <button type="submit" className="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold">
+              <button type="submit" disabled={busy} className="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold">
                 Add
               </button>
             </form>
@@ -297,6 +337,7 @@ export function Collections() {
                   </div>
                   <button
                     type="submit"
+                    disabled={busy}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
                   >
                     <Plus className="w-4 h-4" /> Add Item
@@ -431,7 +472,7 @@ export function Collections() {
                                 >
                                   <ArrowDown className="w-4 h-4" />
                                 </button>
-                                <button
+                                {canPublishItem && <button
                                   type="button"
                                   onClick={() => handleToggleStatus(item)}
                                   className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
@@ -442,7 +483,7 @@ export function Collections() {
                                   ) : (
                                     <Globe className="w-4 h-4" />
                                   )}
-                                </button>
+                                </button>}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -526,6 +567,7 @@ export function Collections() {
             </div>
             <button
               type="submit"
+              disabled={busy}
               className="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
             >
               Add to Page

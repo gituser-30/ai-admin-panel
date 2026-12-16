@@ -15,6 +15,11 @@ import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
 import { hasPermission } from '../utils/permissions';
+import { useConfirm } from '@/components/common/confirm';
+import { ErrorState } from '@/components/common/ErrorState';
+import { Pager } from '@/components/content/Pager';
+import { errorText } from '@/components/content/helpers';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 export function PagesList() {
   const { user } = useAuthStore();
@@ -35,20 +40,33 @@ export function PagesList() {
   const [starterTemplateKey, setStarterTemplateKey] = useState('page-banner');
   const [includeSiteShell, setIncludeSiteShell] = useState(true);
   const addToast = useToastStore((s) => s.addToast);
+  const confirm = useConfirm();
+  useDocumentTitle('Pages');
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pageNo, setPageNo] = useState(1);
+  const attempt = async (fn, failMsg) => {
+    if (busy) return false;
+    setBusy(true);
+    try { await fn(); return true; } catch (err) { addToast(errorText(err, failMsg), 'error'); return false; } finally { setBusy(false); }
+  };
   const navigate = useNavigate();
 
   const loadPages = async () => {
     if (!currentSite) return;
     setLoading(true);
+    setLoadError('');
     try {
       const { data } = await api.get(`/sites/${currentSite._id}/pages`);
       setPages(data.pages || []);
+    } catch (err) {
+      setLoadError(errorText(err, 'We could not load the pages.'));
     } finally {
       setLoading(false);
     }
   };
 
-  const filteredPages = pages.filter((page) => {
+  const allFiltered = pages.filter((page) => {
     const query = searchQuery.toLowerCase().trim();
 
     return (
@@ -58,12 +76,18 @@ export function PagesList() {
     );
   });
 
+  const lastPageNo = Math.max(1, Math.ceil(allFiltered.length / 25));
+  const currentNo = Math.min(pageNo, lastPageNo);
+  const filteredPages = allFiltered.slice((currentNo - 1) * 25, currentNo * 25);
+
   useEffect(() => {
     loadPages();
   }, [currentSite?._id]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     try {
       const { data } = await api.post(`/sites/${currentSite._id}/pages`, {
         title: newTitle,
@@ -78,34 +102,41 @@ export function PagesList() {
       addToast('New page created!', 'success');
       navigate(`/pages/${data.page._id}/edit`);
     } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Could not create page', 'error');
+      addToast(errorText(err, 'Could not create the page.'), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleDuplicate = async (pageId) => {
-    await api.post(`/pages/${pageId}/duplicate`);
-    addToast('Page duplicated', 'success');
-    loadPages();
+    if (await attempt(() => api.post(`/pages/${pageId}/duplicate`), 'Could not duplicate the page.')) {
+      addToast('Page duplicated', 'success');
+      loadPages();
+    }
   };
 
   const handleTrash = async (page) => {
-    if (!window.confirm(`Move "${page.title}" to Trash? You can restore it later.`)) return;
-    await api.delete(`/pages/${page._id}`);
-    addToast('Page moved to Trash', 'info');
-    loadPages();
+    if (!(await confirm({ title: 'Move to Trash?', description: `"${page.title}" will be taken off the website. You can restore it from Trash.`, confirmLabel: 'Move to Trash', destructive: true }))) return;
+    if (await attempt(() => api.delete(`/pages/${page._id}`), 'Could not move the page to Trash.')) {
+      addToast('Page moved to Trash', 'info');
+      loadPages();
+    }
   };
 
   const handleTogglePublish = async (page) => {
     const endpoint = page.status === 'published' ? 'unpublish' : 'publish';
-    await api.post(`/pages/${page._id}/${endpoint}`);
-    addToast(page.status === 'published' ? 'Page hidden (set to draft)' : 'Page published live!', 'success');
-    loadPages();
+    if (endpoint === 'publish' && !(await confirm({ title: 'Publish this page?', description: `"${page.title}" will go live on the website.`, confirmLabel: 'Publish' }))) return;
+    if (await attempt(() => api.post(`/pages/${page._id}/${endpoint}`), endpoint === 'publish' ? 'Could not publish the page.' : 'Could not hide the page.')) {
+      addToast(page.status === 'published' ? 'Page hidden (set to draft)' : 'Page published live!', 'success');
+      loadPages();
+    }
   };
 
   const handleSubmitReview = async (page) => {
-    await api.post(`/pages/${page._id}/submit-review`, {});
-    addToast('Submitted for review!', 'success');
-    loadPages();
+    if (await attempt(() => api.post(`/pages/${page._id}/submit-review`, {}), 'Could not send the page for review.')) {
+      addToast('Sent for review. You can follow it under My submissions.', 'success');
+      loadPages();
+    }
   };
 
   if (!currentSite) {
@@ -137,8 +168,9 @@ export function PagesList() {
           <h2 className="font-bold text-slate-900">Add a New Page</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Page Title</label>
+              <label htmlFor="np-title" className="block text-xs font-semibold text-slate-600 mb-1">Page Title</label>
               <input
+                id="np-title"
                 required
                 value={newTitle}
                 onChange={(e) => {
@@ -154,8 +186,9 @@ export function PagesList() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Web Address</label>
+              <label htmlFor="np-path" className="block text-xs font-semibold text-slate-600 mb-1">Web Address</label>
               <input
+                id="np-path"
                 required
                 value={newPath}
                 onChange={(e) => setNewPath(e.target.value)}
@@ -164,8 +197,9 @@ export function PagesList() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Starter Layout</label>
+              <label htmlFor="np-layout" className="block text-xs font-semibold text-slate-600 mb-1">Starter Layout</label>
               <select
+                id="np-layout"
                 value={copyFromPageId ? `copy:${copyFromPageId}` : starterTemplateKey}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -207,7 +241,7 @@ export function PagesList() {
             <button type="button" onClick={() => setShowNew(false)} className="px-4 py-2 rounded-xl border text-sm">
               Cancel
             </button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold">
+            <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold disabled:opacity-50">
               Create & Edit
             </button>
           </div>
@@ -219,14 +253,17 @@ export function PagesList() {
         <input
           type="text"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={(e) => { setSearchQuery(e.target.value); setPageNo(1); }}
+          aria-label="Search pages"
           placeholder="Search pages by name or URL..."
           className="w-full pl-12 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
         />
       </div>
       <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-        {loading ? (
-          <div className="p-8 text-center text-slate-500 text-sm">Loading pages...</div>
+        {loadError ? (
+          <ErrorState message={loadError} onRetry={loadPages} className="m-4" />
+        ) : loading ? (
+          <div className="p-8 text-center text-slate-500 text-sm" role="status">Loading pages...</div>
         ) : filteredPages.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-sm">
             {searchQuery
@@ -286,6 +323,8 @@ export function PagesList() {
                       {canPublish && (
                         <button
                           onClick={() => handleTogglePublish(p)}
+                          disabled={busy}
+                          aria-label={p.status === 'published' ? `Hide ${p.title}` : `Publish ${p.title}`}
                           title={p.status === 'published' ? 'Hide page' : 'Publish live'}
                           className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
                         >
@@ -295,7 +334,9 @@ export function PagesList() {
                       {!canPublish && canSubmitReview && p.status === 'draft' && p.approvalStatus !== 'pending_review' && (
                         <button
                           onClick={() => handleSubmitReview(p)}
-                          title="Submit for review"
+                          disabled={busy}
+                          aria-label={`Send ${p.title} for review`}
+                          title="Send for review"
                           className="p-2 rounded-lg text-brand-600 hover:bg-brand-50"
                         >
                           <Send className="w-4 h-4" />
@@ -304,6 +345,8 @@ export function PagesList() {
                       {canDuplicate && (
                         <button
                           onClick={() => handleDuplicate(p._id)}
+                          disabled={busy}
+                          aria-label={`Duplicate ${p.title}`}
                           title="Duplicate page"
                           className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
                         >
@@ -314,6 +357,7 @@ export function PagesList() {
                         href={`/sites/${currentSite.domain}${p.path}`}
                         target="_blank"
                         rel="noreferrer"
+                        aria-label={`View ${p.title} on the website`}
                         title="View live page"
                         className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
                       >
@@ -322,6 +366,8 @@ export function PagesList() {
                       {canDelete && (
                         <button
                           onClick={() => handleTrash(p)}
+                          disabled={busy}
+                          aria-label={`Move ${p.title} to Trash`}
                           title="Move to Trash"
                           className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                         >
@@ -334,6 +380,9 @@ export function PagesList() {
               ))}
             </tbody>
           </table>
+        )}
+        {!loading && !loadError && (
+          <Pager page={currentNo} total={allFiltered.length} pageSize={25} onPage={setPageNo} noun="pages" />
         )}
       </div>
     </div>

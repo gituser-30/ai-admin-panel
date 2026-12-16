@@ -17,6 +17,9 @@ import { api } from '../api/client';
 import { useSiteStore, useAuthStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
 import { hasPermission } from '../utils/permissions';
+import { useConfirm } from '@/components/common/confirm';
+import { ErrorState } from '@/components/common/ErrorState';
+import { errorText } from '@/components/content/helpers';
 
 const LEVELS = [
   'Undergraduate (UG)',
@@ -48,6 +51,8 @@ export function Programs() {
   const { currentSite } = useSiteStore();
   const { user } = useAuthStore();
   const addToast = useToastStore((s) => s.addToast);
+  const confirm = useConfirm();
+  const [loadError, setLoadError] = useState('');
 
   const canCreate = hasPermission(user, 'collections:create');
   const canUpdate = hasPermission(user, 'collections:update');
@@ -69,15 +74,16 @@ export function Programs() {
   const loadData = async () => {
     if (!currentSite?._id) return;
     setLoading(true);
+    setLoadError('');
     try {
       const [progRes, pagesRes] = await Promise.all([
         api.get(`/sites/${currentSite._id}/programs`),
-        api.get(`/sites/${currentSite._id}/pages?limit=500`)
+        api.get(`/sites/${currentSite._id}/pages`).catch(() => ({ data: { pages: [] } }))
       ]);
       setPrograms(progRes.data.programs || []);
       setPages(pagesRes.data.pages || []);
     } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Failed to load programs', 'error');
+      setLoadError(errorText(err, 'We could not load the programs.'));
     } finally {
       setLoading(false);
     }
@@ -95,7 +101,7 @@ export function Programs() {
       addToast(`Imported ${data.imported} program(s) from existing pages`, 'success');
       loadData();
     } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Could not import programs', 'error');
+      addToast(errorText(err, 'Could not import programs'), 'error');
     } finally {
       setSyncing(false);
     }
@@ -140,7 +146,7 @@ export function Programs() {
       setForm((prev) => ({ ...prev, syllabusUrl: data.media.url }));
       addToast('Syllabus file uploaded!', 'success');
     } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Upload failed', 'error');
+      addToast(errorText(err, 'Upload failed'), 'error');
     } finally {
       setUploadingPdf(false);
     }
@@ -185,7 +191,7 @@ export function Programs() {
       setShowModal(false);
       loadData();
     } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Could not save program', 'error');
+      addToast(errorText(err, 'Could not save program'), 'error');
     } finally {
       setSaving(false);
     }
@@ -198,18 +204,18 @@ export function Programs() {
       setPrograms((prev) => prev.map((x) => (x._id === p._id ? { ...x, status: nextStatus } : x)));
       addToast(nextStatus === 'published' ? 'Program is now live' : 'Program set to draft', 'success');
     } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Could not update status', 'error');
+      addToast(errorText(err, 'Could not update status'), 'error');
     }
   };
 
   const handleDelete = async (p) => {
-    if (!window.confirm(`Delete program "${p.name}"?`)) return;
+    if (!(await confirm({ title: 'Delete this program?', description: `"${p.name}" will be removed from the website's program search.`, confirmLabel: 'Delete program', destructive: true }))) return;
     try {
       await api.delete(`/programs/${p._id}`);
       setPrograms((prev) => prev.filter((x) => x._id !== p._id));
       addToast('Program deleted', 'success');
     } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Could not delete program', 'error');
+      addToast(errorText(err, 'Could not delete program'), 'error');
     }
   };
 
@@ -316,6 +322,7 @@ export function Programs() {
       </div>
 
       {/* Programs List */}
+      {loadError && <ErrorState message={loadError} onRetry={loadData} />}
       {loading ? (
         <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center text-sm text-slate-500">
           Loading programs...

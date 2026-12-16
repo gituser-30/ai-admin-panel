@@ -4,13 +4,13 @@ import {
 } from 'lucide-react';
 
 // Single source for the sidebar and for route guards (see RequirePermission in App.jsx).
-// permission: needed to see the screen. superadminOnly: role check. cloneOnly: needs cloneEnabled.
+// permission: needed to see the screen (a list means any one of them). superadminOnly: role check. cloneOnly: needs cloneEnabled.
 export const NAV_ITEMS = [
   { to: '/', label: 'Home', title: 'Home', icon: LayoutDashboard, end: true },
   { to: '/clone', label: 'Clone a Website', title: 'Clone a website', icon: Wand2, permission: 'clone:start', cloneOnly: true },
   { to: '/pages', label: 'Pages', title: 'Pages', icon: FileText, permission: 'pages:read' },
   { to: '/programs', label: 'Programs', title: 'Programs', icon: GraduationCap, permission: 'collections:read' },
-  { to: '/approvals', label: 'Approvals', title: 'Approvals', icon: CheckSquare, permission: 'pages:approve' },
+  { to: '/approvals', label: 'Approvals', title: 'Approvals', icon: CheckSquare, permission: ['pages:approve', 'pages:submit_review'] },
   { to: '/collections', label: 'Lists', title: 'Lists', icon: Layers, permission: 'collections:read' },
   { to: '/media', label: 'Pictures & Files', title: 'Pictures and files', icon: ImageIcon, permission: 'media:read' },
   { to: '/menus', label: 'Menus', title: 'Menus', icon: MenuIcon, permission: 'menus:read' },
@@ -28,7 +28,8 @@ export function canSeeNavItem(item, user, cloneEnabled) {
   if (item.cloneOnly && !cloneEnabled) return false;
   if (item.superadminOnly && user?.role !== 'superadmin') return false;
   if (item.permission) {
-    return Array.isArray(user?.permissions) ? user.permissions.includes(item.permission) : user?.role === 'superadmin';
+    const anyOf = [].concat(item.permission);
+    return Array.isArray(user?.permissions) ? anyOf.some((p) => user.permissions.includes(p)) : user?.role === 'superadmin';
   }
   return true;
 }

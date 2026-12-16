@@ -1,171 +1,210 @@
-import { useEffect, useState } from 'react';
-import { Check, X, ExternalLink, Clock } from 'lucide-react';
-import { api } from '../api/client';
-import { useAuthStore, useSiteStore } from '../store/authStore';
-import { useToastStore } from '../components/ui/Toast';
-import { hasPermission } from '../utils/permissions';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, X, ExternalLink, Clock, CheckSquare, Pencil } from 'lucide-react';
+import { api } from '@/api/client';
+import { useAuthStore, useSiteStore } from '@/store/authStore';
+import { hasPermission } from '@/utils/permissions';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PageHeader } from '@/components/common/PageHeader';
+import { EmptyState } from '@/components/common/EmptyState';
+import { ErrorState } from '@/components/common/ErrorState';
+import { LoadingState } from '@/components/common/LoadingState';
+import { useConfirm, usePrompt } from '@/components/common/confirm';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { NoSite } from '@/components/content/NoSite';
+import { useLoad } from '@/components/content/useLoad';
+import { useRun } from '@/components/content/useRun';
+import { formatDate } from '@/components/content/helpers';
+
+const FILTERS = [
+  { value: 'pending', label: 'Waiting' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Sent back' },
+  { value: 'all', label: 'All' }
+];
+
+const STATUS = {
+  pending: { label: 'Waiting for review', variant: 'default' },
+  approved: { label: 'Approved', variant: 'success' },
+  rejected: { label: 'Sent back for changes', variant: 'destructive' },
+  cancelled: { label: 'Withdrawn', variant: 'secondary' }
+};
 
 export function Approvals() {
   const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
-  const addToast = useToastStore((s) => s.addToast);
-
-  const [approvals, setApprovals] = useState([]);
-  const [statusFilter, setStatusFilter] = useState('pending');
-  const [loading, setLoading] = useState(true);
+  const confirm = useConfirm();
+  const prompt = usePrompt();
+  const { run, isBusy } = useRun();
 
   const canApprove = hasPermission(user, 'pages:approve');
   const canPublish = hasPermission(user, 'pages:publish');
+  // Editors who can only submit pages see their own submissions, read only.
+  const mine = !canApprove;
+  const [statusFilter, setStatusFilter] = useState(mine ? 'all' : 'pending');
 
-  const load = async () => {
-    if (!currentSite) return;
-    setLoading(true);
-    try {
+  useDocumentTitle(mine ? 'My submissions' : 'Approvals');
+
+  const { data, loading, error, reload } = useLoad(
+    async () => {
       const query = statusFilter === 'all' ? '' : `?status=${statusFilter}`;
-      const { data } = await api.get(`/sites/${currentSite._id}/approvals${query}`);
-      setApprovals(data.approvals || []);
-    } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Could not load approvals', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+      const res = await api.get(`/sites/${currentSite._id}/approvals${query}`);
+      return res.data.approvals || [];
+    },
+    [currentSite?._id, statusFilter],
+    { enabled: Boolean(currentSite) }
+  );
 
-  useEffect(() => {
-    load();
-  }, [currentSite?._id, statusFilter]);
+  if (!currentSite) return <NoSite />;
+
+  const all = data || [];
+  const items = mine ? all.filter((a) => String(a.requestedBy?._id || a.requestedBy) === String(user?._id)) : all;
+  const pageIdOf = (item) => item.entityId?._id || item.entityId;
+  const previewHref = (page) => `/sites/${currentSite.domain}${page.path}?preview=${currentSite.previewToken}`;
 
   const handleApprove = async (item, publish) => {
-    try {
-      await api.post(`/pages/${item.entityId?._id || item.entityId}/approve`, { publish });
-      addToast(publish ? 'Approved and published live!' : 'Page approved!', 'success');
-      load();
-    } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Approval failed', 'error');
+    const title = item.entityId?.title || 'this page';
+    if (publish) {
+      const ok = await confirm({
+        title: 'Approve and publish?',
+        description: `"${title}" will go live on the website straight away.`,
+        confirmLabel: 'Approve and publish'
+      });
+      if (!ok) return;
     }
+    const { ok } = await run(`approve:${item._id}`, () => api.post(`/pages/${pageIdOf(item)}/approve`, { publish }), {
+      success: publish ? 'Approved and published. The page is live.' : 'Approved. The page is still a draft until someone publishes it.',
+      error: 'Could not approve this page.'
+    });
+    if (ok) reload();
   };
 
   const handleReject = async (item) => {
-    const note = window.prompt('Optional feedback note for the author:') ?? '';
-    try {
-      await api.post(`/pages/${item.entityId?._id || item.entityId}/reject`, { note });
-      addToast('Submission rejected', 'info');
-      load();
-    } catch (err) {
-      addToast(err.response?.data?.error?.message || 'Rejection failed', 'error');
-    }
+    const note = await prompt({
+      title: 'Send back for changes',
+      description: `"${item.entityId?.title || 'This page'}" goes back to ${item.requestedBy?.name || 'the author'}.`,
+      label: 'Note for the author (optional)',
+      submitLabel: 'Send back',
+      destructive: true
+    });
+    if (note === null) return; // cancelled: nothing is rejected
+    const { ok } = await run(`reject:${item._id}`, () => api.post(`/pages/${pageIdOf(item)}/reject`, { note: note.trim() }), {
+      success: 'Sent back to the author.',
+      successType: 'info',
+      error: 'Could not send this page back.'
+    });
+    if (ok) reload();
   };
 
-  if (!currentSite) {
-    return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
-  }
+  const title = mine ? 'My submissions' : 'Approvals';
+  const description = mine
+    ? 'Pages you sent for review, and what the reviewer said.'
+    : 'Review pages that staff have submitted, then approve, publish or send them back.';
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Approval Queue</h1>
-          <p className="text-sm text-slate-500">Review and publish submitted department pages.</p>
-        </div>
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          <Tabs value={statusFilter} onValueChange={setStatusFilter}>
+            <TabsList aria-label="Filter by status">
+              {FILTERS.map((f) => (
+                <TabsTrigger key={f.value} value={f.value}>{f.label}</TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        }
+      />
 
-        <div className="flex items-center gap-1 bg-white border border-slate-200 p-1 rounded-xl">
-          {['pending', 'approved', 'rejected', 'all'].map((s) => (
-            <button
-              key={s}
-              onClick={() => setStatusFilter(s)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize ${
-                statusFilter === s ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
-        {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Loading approvals...</div>
-        ) : approvals.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">No {statusFilter === 'all' ? '' : statusFilter} requests found.</div>
-        ) : (
-          approvals.map((item) => {
-            const page = item.entityId;
-            return (
-              <div key={item._id} className="p-4 flex flex-wrap items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm text-slate-900">{page?.title || 'Untitled Page'}</span>
-                    <span className="text-xs text-slate-400">{page?.path}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${
-                        item.status === 'approved'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : item.status === 'rejected'
-                            ? 'bg-rose-50 text-rose-700'
-                            : 'bg-amber-50 text-amber-700'
-                      }`}
-                    >
-                      {item.status}
-                    </span>
+      {loading && !data ? (
+        <LoadingState label="Loading submissions" rows={3} />
+      ) : error && !data ? (
+        <ErrorState message={error} onRetry={reload} />
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={CheckSquare}
+          title={statusFilter === 'pending' ? 'Nothing is waiting for review' : mine ? 'You have not submitted any pages yet' : 'No submissions here'}
+          description={
+            mine
+              ? 'Edit a page, then choose "Send for review" on the Pages screen. You will see the answer here.'
+              : statusFilter === 'pending'
+                ? 'New submissions from staff will appear here.'
+                : 'Try another filter above.'
+          }
+          action={mine ? <Button asChild variant="outline"><Link to="/pages">Go to Pages</Link></Button> : undefined}
+        />
+      ) : (
+        <div className="rounded-2xl border bg-card" aria-busy={loading}>
+          {error && <p role="alert" className="border-b bg-destructive/5 px-4 py-2 text-sm text-destructive">{error} <button type="button" className="underline" onClick={reload}>Try again</button></p>}
+          <ul className="divide-y">
+            {items.map((item) => {
+              const page = item.entityId;
+              const st = STATUS[item.status] || { label: item.status, variant: 'secondary' };
+              const ownSubmission = String(item.requestedBy?._id || item.requestedBy) === String(user?._id) && user?.role !== 'superadmin';
+              const acting = isBusy(`approve:${item._id}`) || isBusy(`reject:${item._id}`);
+              return (
+                <li key={item._id} className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-foreground break-words">{page?.title || 'This page no longer exists'}</span>
+                      {page?.path && <span className="text-xs text-muted-foreground break-all">{page.path}</span>}
+                      <Badge variant={st.variant}>{st.label}</Badge>
+                    </div>
+                    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        Sent {formatDate(item.createdAt)} by {item.requestedBy?.name || 'someone'}
+                        {item.requestNote ? `: "${item.requestNote}"` : ''}
+                      </span>
+                    </p>
+                    {item.reviewNote && (
+                      <p className="text-sm text-foreground">
+                        <span className="font-medium">Reviewer note{item.reviewedBy?.name ? ` (${item.reviewedBy.name})` : ''}:</span> {item.reviewNote}
+                      </p>
+                    )}
+                    {canApprove && item.status === 'pending' && ownSubmission && (
+                      <p className="text-xs text-muted-foreground">You sent this page yourself, so another reviewer needs to approve it.</p>
+                    )}
                   </div>
-                  <div className="text-xs text-slate-500 flex items-center gap-2">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>
-                      Submitted by {item.requestedBy?.name || 'Unknown'}
-                      {item.requestNote ? ` — "${item.requestNote}"` : ''}
-                    </span>
-                  </div>
-                  {item.reviewNote && (
-                    <div className="text-xs text-slate-500">Review note: {item.reviewNote}</div>
-                  )}
-                </div>
 
-                <div className="flex items-center gap-2">
-                  {page?.path && (
-                    <a
-                      href={`/sites/${currentSite.domain}${page.path}?preview=${currentSite.previewToken}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Preview
-                    </a>
-                  )}
-                  {canApprove && item.status === 'pending' && (
-                    <>
-                      {canPublish && (
-                        <button
-                          onClick={() => handleApprove(item, true)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          Approve & Publish
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleApprove(item, false)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        Approve
-                      </button>
-                      <button
-                        onClick={() => handleReject(item)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        Reject
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {mine && page?._id && item.status === 'rejected' && (
+                      <Button asChild size="sm" variant="outline">
+                        <Link to={`/pages/${page._id}/edit`}><Pencil /> Edit page</Link>
+                      </Button>
+                    )}
+                    {page?.path && (
+                      <Button asChild size="sm" variant="outline">
+                        <a href={previewHref(page)} target="_blank" rel="noreferrer">
+                          <ExternalLink /> Preview<span className="sr-only"> {page.title} (opens in a new tab)</span>
+                        </a>
+                      </Button>
+                    )}
+                    {canApprove && item.status === 'pending' && !ownSubmission && page?._id && (
+                      <>
+                        {canPublish && (
+                          <Button size="sm" disabled={acting} onClick={() => handleApprove(item, true)}>
+                            <Check /> {isBusy(`approve:${item._id}`) ? 'Working...' : 'Approve and publish'}
+                          </Button>
+                        )}
+                        <Button size="sm" variant="secondary" disabled={acting} onClick={() => handleApprove(item, false)}>
+                          <Check /> Approve
+                        </Button>
+                        <Button size="sm" variant="outline" className="text-destructive" disabled={acting} onClick={() => handleReject(item)}>
+                          <X /> Send back
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

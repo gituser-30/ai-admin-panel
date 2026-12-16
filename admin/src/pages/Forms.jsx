@@ -15,11 +15,26 @@ import { api } from '../api/client';
 import { useAuthStore, useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
 import { hasPermission } from '../utils/permissions';
+import { useConfirm } from '@/components/common/confirm';
+import { ErrorState } from '@/components/common/ErrorState';
+import { errorText } from '@/components/content/helpers';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 export function Forms() {
   const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
   const addToast = useToastStore((s) => s.addToast);
+  const confirm = useConfirm();
+  useDocumentTitle('Forms and messages');
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const canReadSubs = hasPermission(user, 'forms:submissions_read');
+  // Runs a write; shows the real error and never a false success.
+  const attempt = async (fn, failMsg) => {
+    if (busy) return false;
+    setBusy(true);
+    try { await fn(); return true; } catch (err) { addToast(errorText(err, failMsg), 'error'); return false; } finally { setBusy(false); }
+  };
 
   const canWriteForm = hasPermission(user, 'forms:write');
   const canUpdateSub = hasPermission(user, 'forms:submissions_update');
@@ -53,10 +68,17 @@ export function Forms() {
 
   const loadForms = async () => {
     if (!currentSite) return;
-    const [formsRes, pagesRes] = await Promise.all([
-      api.get(`/sites/${currentSite._id}/forms`),
-      api.get(`/sites/${currentSite._id}/pages`)
-    ]);
+    setLoadError('');
+    let formsRes; let pagesRes;
+    try {
+      [formsRes, pagesRes] = await Promise.all([
+        api.get(`/sites/${currentSite._id}/forms`),
+        api.get(`/sites/${currentSite._id}/pages`).catch(() => ({ data: { pages: [] } }))
+      ]);
+    } catch (err) {
+      setLoadError(errorText(err, 'We could not load the forms.'));
+      return;
+    }
     const list = formsRes.data.forms || [];
     setForms(list);
     setPages(pagesRes.data.pages || []);
@@ -72,9 +94,14 @@ export function Forms() {
   };
 
   const loadSubmissions = async (formId) => {
-    if (!formId) return;
-    const { data } = await api.get(`/forms/${formId}/submissions`);
-    setSubmissions(data.submissions || []);
+    if (!formId || !canReadSubs) { setSubmissions([]); return; }
+    try {
+      const { data } = await api.get(`/forms/${formId}/submissions`);
+      setSubmissions(data.submissions || []);
+    } catch (err) {
+      setSubmissions([]);
+      addToast(errorText(err, 'We could not load the messages.'), 'error');
+    }
   };
 
   useEffect(() => {
@@ -96,6 +123,7 @@ export function Forms() {
   const handleCreateForm = async (e) => {
     e.preventDefault();
     if (!newFormName.trim()) return;
+    const ok = await attempt(async () => {
     const { data } = await api.post(`/sites/${currentSite._id}/forms`, {
       name: newFormName.trim(),
       emailTo: newFormEmail
@@ -115,11 +143,14 @@ export function Forms() {
     await loadForms();
     setSelectedForm(data.form);
     addToast('New form created!', 'success');
+    }, 'Could not create the form.');
+    return ok;
   };
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     if (!selectedForm) return;
+    await attempt(async () => {
     const { data } = await api.patch(`/forms/${selectedForm._id}`, {
       name: formSettings.name,
       successMessage: formSettings.successMessage,
@@ -133,24 +164,26 @@ export function Forms() {
     setSelectedForm(data.form);
     setForms((prev) => prev.map((f) => (f._id === data.form._id ? { ...f, ...data.form } : f)));
     addToast('Form settings saved!', 'success');
+    }, 'Could not save the form settings.');
   };
 
   const handleDeleteForm = async (form) => {
-    if (!window.confirm(`Delete form "${form.name}" and all its messages?`)) return;
-    await api.delete(`/forms/${form._id}`);
-    addToast('Form deleted', 'info');
-    loadForms();
+    if (!(await confirm({ title: 'Delete this form?', description: `"${form.name}" and all its messages will be deleted for good.`, confirmLabel: 'Delete form', destructive: true }))) return;
+    const ok = await attempt(() => api.delete(`/forms/${form._id}`), 'Could not delete the form.');
+    if (ok) { addToast('Form deleted', 'info'); loadForms(); }
   };
 
   const updateSubStatus = async (subId, status) => {
-    await api.patch(`/submissions/${subId}`, { status });
+    const ok = await attempt(() => api.patch(`/submissions/${subId}`, { status }), 'Could not update the message.');
+    if (!ok) return;
     setSubmissions((prev) => prev.map((s) => (s._id === subId ? { ...s, status } : s)));
     loadForms();
   };
 
   const deleteSubmission = async (subId) => {
-    if (!window.confirm('Delete this message permanently?')) return;
-    await api.delete(`/submissions/${subId}`);
+    if (!(await confirm({ title: 'Delete this message?', description: 'It will be deleted for good.', confirmLabel: 'Delete', destructive: true }))) return;
+    const ok = await attempt(() => api.delete(`/submissions/${subId}`), 'Could not delete the message.');
+    if (!ok) return;
     setSubmissions((prev) => prev.filter((s) => s._id !== subId));
     addToast('Message deleted', 'info');
     loadForms();
@@ -159,10 +192,23 @@ export function Forms() {
   const handlePlaceOnPage = async (e) => {
     e.preventDefault();
     if (!selectedForm || !targetPageId) return;
-    await api.post(`/forms/${selectedForm._id}/add-to-page`, { pageId: targetPageId });
+    const ok = await attempt(() => api.post(`/forms/${selectedForm._id}/add-to-page`, { pageId: targetPageId }), 'Could not place the form on the page.');
+    if (!ok) return;
     setShowPlaceModal(false);
     addToast(`"${selectedForm.name}" placed onto the page!`, 'success');
   };
+
+  const downloadCsv = () => attempt(async () => {
+    const res = await api.get(`/forms/${selectedForm._id}/export.csv`, { responseType: 'blob' });
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(selectedForm.name || 'form').replace(/[^a-z0-9]+/gi, '-')}-messages.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 'Could not download the file.');
 
   if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
@@ -207,17 +253,20 @@ export function Forms() {
             </button>
           )}
           {selectedForm && canExport && (
-            <a
-              href={`/api/forms/${selectedForm._id}/export.csv`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            <button
+              type="button"
+              disabled={busy}
+              onClick={downloadCsv}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               <Download className="w-4 h-4" />
               Download CSV
-            </a>
+            </button>
           )}
         </div>
       </div>
 
+      {loadError && <ErrorState message={loadError} onRetry={loadForms} />}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Forms List */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
@@ -440,6 +489,7 @@ export function Forms() {
                   </label>
                   <button
                     type="submit"
+                    disabled={busy}
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
                   >
                     <Save className="w-4 h-4" />
@@ -485,6 +535,7 @@ export function Forms() {
             </div>
             <button
               type="submit"
+              disabled={busy}
               className="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
             >
               Create Form
@@ -519,6 +570,7 @@ export function Forms() {
             </div>
             <button
               type="submit"
+              disabled={busy}
               className="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
             >
               Add Form to Page
