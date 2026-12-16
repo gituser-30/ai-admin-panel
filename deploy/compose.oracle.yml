@@ -1,0 +1,17 @@
+# Oracle server only: joins the shared "web" network that Caddy uses. The database stays off it.
+# Put COMPOSE_FILE=docker-compose.yml:deploy/compose.oracle.yml in .env.production.
+services:
+  server:
+    networks:
+      default:
+      web:
+        aliases: [nktt-prod-web]
+  admin:
+    networks:
+      default:
+      web:
+        aliases: [nktt-prod-admin]
+
+networks:
+  web:
+    external: true

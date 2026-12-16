@@ -1,4 +1,5 @@
-# Site blocks to append to the host Caddyfile (/etc/caddy/Caddyfile)
+# Site blocks to append to the host Caddyfile (/srv/caddy/Caddyfile on zwiebel-live).
+# The names below are aliases on the shared Docker network "web", set in deploy/compose.oracle.yml
 # HSTS omits includeSubDomains and preload because other subdomains (e.g. mail) exist.
 
 nktt.edu.in {
@@ -12,7 +13,7 @@ www.nktt.edu.in {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 	}
-	reverse_proxy 127.0.0.1:5000
+	reverse_proxy nktt-prod-web:5000
 }
 
 admin.nktt.edu.in {
@@ -21,5 +22,5 @@ admin.nktt.edu.in {
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 	}
-	reverse_proxy 127.0.0.1:5173
+	reverse_proxy nktt-prod-admin:8080
 }
