@@ -1,0 +1,25 @@
+# Site blocks to append to the host Caddyfile (/etc/caddy/Caddyfile)
+# HSTS omits includeSubDomains and preload because other subdomains (e.g. mail) exist.
+
+nktt.edu.in {
+	header Strict-Transport-Security "max-age=31536000"
+	redir https://www.nktt.edu.in{uri} permanent
+}
+
+www.nktt.edu.in {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:5000
+}
+
+admin.nktt.edu.in {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:5173
+}

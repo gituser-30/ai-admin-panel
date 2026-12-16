@@ -1,8 +1,14 @@
 node_modules
+storage
+tests
+.vitest-cache
 .env
 .env.*
-storage
-.vitest-cache
-tests
+logs
 *.log
+.git
+.gitignore
+Dockerfile
+.dockerignore
 .npmrc
+vitest.config.js
