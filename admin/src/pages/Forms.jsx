@@ -164,7 +164,7 @@ export function Forms() {
     addToast(`"${selectedForm.name}" placed onto the page!`, 'success');
   };
 
-  if (!currentSite) return <div className="text-slate-500">Select a website first.</div>;
+  if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   const filteredSubs = submissions.filter((sub) => {
     if (statusFilter !== 'all' && sub.status !== statusFilter) return false;

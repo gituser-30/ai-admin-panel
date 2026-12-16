@@ -57,7 +57,7 @@ export function Approvals() {
   };
 
   if (!currentSite) {
-    return <div className="text-slate-500">Select a website first.</div>;
+    return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
   }
 
   return (

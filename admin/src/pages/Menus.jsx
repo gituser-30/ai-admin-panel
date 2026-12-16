@@ -17,7 +17,7 @@ import {
   FolderPlus
 } from 'lucide-react';
 import { api } from '../api/client';
-import { useSiteStore } from '../store/authStore';
+import { useSiteStore, useAuthStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
 
 function makeId() {
@@ -442,6 +442,7 @@ const MENU_DISPLAY_NAMES = {
 };
 
 export function Menus() {
+  const { user } = useAuthStore();
   const { currentSite } = useSiteStore();
   const [menus, setMenus] = useState([]);
   const [activeMenuId, setActiveMenuId] = useState(null);
@@ -549,7 +550,7 @@ export function Menus() {
   };
 
   const reimportFromSite = async () => {
-    if (!window.confirm('Import the current links and sub-menus directly from your live website navbar?')) return;
+    if (!window.confirm('This replaces your saved menus with the links currently in the page header. Any menu changes you made will be lost. Continue?')) return;
     const { data } = await api.post(`/sites/${currentSite._id}/menus/import`);
     const list = data.menus || [];
     setMenus(list);
@@ -562,7 +563,7 @@ export function Menus() {
     addToast('Menus imported from your website!', 'success');
   };
 
-  if (!currentSite) return <div className="text-slate-500">Select a website first.</div>;
+  if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   const flatNodes = flattenOptions(items);
 
@@ -576,13 +577,15 @@ export function Menus() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {user?.role === 'superadmin' && (
           <button
             type="button"
             onClick={reimportFromSite}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            <RefreshCw className="w-4 h-4" /> Sync From Site
+            <RefreshCw className="w-4 h-4" /> Reload menu from page header
           </button>
+          )}
           <a
             href={`/sites/${currentSite.domain}/`}
             target="_blank"
@@ -707,7 +710,7 @@ export function Menus() {
       <div className="space-y-2">
         {items.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
-            No menu links yet. Click &quot;Sync From Site&quot; above or add your first menu item.
+            No menu links yet. Add your first menu item.
           </div>
         ) : (
           items.map((item, idx) => (

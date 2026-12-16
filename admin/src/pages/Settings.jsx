@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Save, RefreshCw } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { api } from '../api/client';
 import { useSiteStore } from '../store/authStore';
 import { useToastStore } from '../components/ui/Toast';
@@ -28,13 +28,7 @@ export function Settings() {
     addToast('Settings saved!', 'success');
   };
 
-  const handleResync = async () => {
-    if (!window.confirm('Check the original website for updates? Your existing edits will be preserved.')) return;
-    await api.post(`/clone/${currentSite._id}/resync`);
-    addToast('Re-sync started in background!', 'info');
-  };
-
-  if (!currentSite) return <div className="text-slate-500">Select a website first.</div>;
+  if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -57,14 +51,7 @@ export function Settings() {
           Turn on Maintenance Mode (shows a temporary &quot;We&apos;ll be back soon&quot; page to visitors)
         </label>
 
-        <div className="pt-2 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={handleResync}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <RefreshCw className="w-4 h-4" /> Re-sync Original Site
-          </button>
+        <div className="pt-2 flex items-center justify-end">
           <button
             type="submit"
             className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700"

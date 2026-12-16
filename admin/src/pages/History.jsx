@@ -22,13 +22,13 @@ export function History() {
     addToast('Restored successfully!', 'success');
   };
 
-  if (!currentSite) return <div className="text-slate-500">Select a website first.</div>;
+  if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   return (
     <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">History & Undo</h1>
-        <p className="text-sm text-slate-500">Go back to any earlier version of a page, section, or the original clone.</p>
+        <p className="text-sm text-slate-500">Go back to any earlier version of a page, section, or the original version.</p>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
@@ -44,7 +44,7 @@ export function History() {
                     {v.note || 'Saved change'}
                     {v.isOriginalClone && (
                       <span className="ml-2 px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 text-[11px]">
-                        Original Clone
+                        Original version
                       </span>
                     )}
                   </div>

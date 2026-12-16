@@ -9,12 +9,18 @@ export const api = axios.create({
 
 let isRefreshing = false;
 let queue = [];
+let onSessionExpired = null;
+
+// The auth store registers a handler here (avoids a circular import).
+export function setSessionExpiredHandler(fn) {
+  onSessionExpired = fn;
+}
 
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const original = err.config;
-    if (err.response?.status === 401 && !original._retry && !original.url?.includes('/auth/')) {
+    if (err.response?.status === 401 && original && !original._retry && !original.url?.includes('/auth/')) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           queue.push({ resolve, reject });
@@ -30,6 +36,7 @@ api.interceptors.response.use(
       } catch (refreshErr) {
         queue.forEach((p) => p.reject(refreshErr));
         queue = [];
+        if (onSessionExpired) onSessionExpired();
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;
@@ -38,3 +45,7 @@ api.interceptors.response.use(
     return Promise.reject(err);
   }
 );
+
+export function getErrorMessage(err, fallback = 'Something went wrong. Please try again.') {
+  return err?.response?.data?.error?.message || err?.response?.data?.message || fallback;
+}

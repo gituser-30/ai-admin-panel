@@ -1,59 +1,36 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { ChevronsUpDown, ExternalLink, LogOut, Menu as MenuIcon, Globe } from 'lucide-react';
+import { useAuthStore, useSiteStore } from '@/store/authStore';
+import { siteViewUrl, useConfigStore } from '@/store/configStore';
+import { ROLE_LABELS } from '@/utils/permissions';
+import { BRAND } from '@/config/brand';
+import { NAV_ITEMS, canSeeNavItem, titleForPath } from '@/config/navigation';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { Button } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import {
-  LayoutDashboard,
-  Wand2,
-  FileText,
-  Layers,
-  Image as ImageIcon,
-  Menu as MenuIcon,
-  MessageSquare,
-  Search,
-  Palette,
-  History,
-  Users,
-  Settings,
-  Trash2,
-  LogOut,
-  ExternalLink,
-  Globe,
-  CheckSquare,
-  ScrollText,
-  GraduationCap,
-  X,
-  ChevronDown
-} from 'lucide-react';
-import { useAuthStore, useSiteStore } from '../store/authStore';
-import { hasPermission, ROLE_LABELS } from '../utils/permissions';
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
+import { LoadingState } from '@/components/common/LoadingState';
+import { ErrorState } from '@/components/common/ErrorState';
 
-const navItems = [
-  { to: '/', label: 'Home', icon: LayoutDashboard, end: true },
-  { to: '/clone', label: 'Clone a Website', icon: Wand2, permission: 'clone:start' },
-  { to: '/pages', label: 'Pages', icon: FileText, permission: 'pages:read' },
-  { to: '/programs', label: 'Programs', icon: GraduationCap, permission: 'collections:read' },
-  { to: '/approvals', label: 'Approvals', icon: CheckSquare, permission: 'pages:approve' },
-  { to: '/collections', label: 'Lists & Items', icon: Layers, permission: 'collections:read' },
-  { to: '/media', label: 'Pictures & Files', icon: ImageIcon, permission: 'media:read' },
-  { to: '/menus', label: 'Navigation Menus', icon: MenuIcon, permission: 'menus:read' },
-  { to: '/forms', label: 'Forms & Messages', icon: MessageSquare, permission: 'forms:read' },
-  { to: '/seo', label: 'Google & Sharing', icon: Search, permission: 'seo:read' },
-  { to: '/theme', label: 'Design & Colors', icon: Palette, permission: 'theme:update' },
-  { to: '/history', label: 'History & Undo', icon: History, permission: 'versions:read' },
-  { to: '/users', label: 'Team Members', icon: Users, permission: 'users:read' },
-  { to: '/audit-logs', label: 'Audit Logs', icon: ScrollText, superadminOnly: true },
-  { to: '/settings', label: 'Settings', icon: Settings, permission: 'sites:update' },
-  { to: '/trash', label: 'Trash', icon: Trash2, permission: 'pages:read' }
-];
+function initials(name = '') {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || '?';
+}
 
-export function Layout() {
+function SidebarBody({ onNavigate }) {
   const { user, logout } = useAuthStore();
-  const { sites, currentSite, setCurrentSite, fetchSites } = useSiteStore();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const { sites, currentSite, setCurrentSite } = useSiteStore();
+  const config = useConfigStore();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    fetchSites();
-  }, [fetchSites]);
+  const viewUrl = siteViewUrl(config, currentSite);
+  const items = NAV_ITEMS.filter((i) => canSeeNavItem(i, user, config.cloneEnabled));
+  const showSwitcher = config.cloneEnabled && sites.length > 1;
 
   const handleLogout = async () => {
     await logout();
@@ -61,154 +38,186 @@ export function Layout() {
   };
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col lg:flex-row bg-[#F5F7FA]">
-      {/* Mobile Top Bar */}
-      <div className="lg:hidden bg-[#17365D] text-white px-4 py-3 flex items-center justify-between shrink-0 border-b border-white/10">
-        <div className="flex items-center gap-2.5">
+    <div className="flex h-full flex-col bg-sidebar text-white">
+      <div className="border-b border-white/10 p-5">
+        <Link to="/" onClick={onNavigate} className="flex items-center gap-3 rounded-lg">
           <img
-            src="https://www.nktt.edu.in/common/assets/img/logo-wide1.png"
-            alt="NKTT College Logo"
-            width="32"
-            height="32"
-            className="h-8 w-auto object-contain rounded bg-white p-0.5"
+            src={BRAND.logo}
+            alt=""
+            width="44"
+            height="44"
+            className="h-11 w-11 shrink-0 rounded-lg bg-white object-contain p-1"
           />
-          <span className="font-bold text-sm tracking-tight">NKTT CMS</span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen((o) => !o)}
-          className="p-2 rounded-lg text-slate-200 hover:bg-white/10"
-          aria-label="Toggle navigation menu"
-        >
-          {mobileOpen ? <X className="w-5 h-5" /> : <MenuIcon className="w-5 h-5" />}
-        </button>
+          <div className="min-w-0">
+            <div className="text-base font-bold leading-tight tracking-tight">{BRAND.short} College</div>
+            <div className="text-[11px] text-slate-300">Website Manager</div>
+          </div>
+        </Link>
+
+        {showSwitcher && (
+          <div className="mt-4 border-t border-white/10 pt-4">
+            <Label htmlFor="active-site-select" className="mb-1.5 flex items-center gap-1 text-[11px] text-slate-300">
+              <Globe className="h-3 w-3" aria-hidden="true" /> Website
+            </Label>
+            <NativeSelect
+              id="active-site-select"
+              value={currentSite?._id || ''}
+              onChange={(e) => {
+                const found = sites.find((s) => s._id === e.target.value);
+                if (found) setCurrentSite(found);
+              }}
+              className="h-9 border-white/15 bg-sidebar-deep text-xs text-white"
+            >
+              {sites.map((s) => (
+                <option key={s._id} value={s._id}>{s.name}</option>
+              ))}
+            </NativeSelect>
+          </div>
+        )}
+
+        {viewUrl && (
+          <a
+            href={viewUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-3 inline-flex items-center gap-1.5 rounded text-xs font-medium text-slate-200 hover:text-white"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            View the website
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        )}
       </div>
 
-      {/* Mobile Backdrop */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
-          onClick={() => setMobileOpen(false)}
-        />
-      )}
-
-      {/* Dark Navy Sidebar */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#17365D] text-white flex flex-col shrink-0 transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="p-5 border-b border-white/10">
-          <div className="flex flex-col items-center text-center gap-2">
-            <img
-              src="https://www.nktt.edu.in/common/assets/img/logo-wide1.png"
-              alt="NKTT College Logo"
-              width="160"
-              height="64"
-              className="h-16 w-auto max-w-[160px] object-contain mx-auto rounded-lg bg-white p-1 shadow-sm"
-            />
-            <div className="min-w-0">
-              <div className="font-bold text-white leading-tight text-base tracking-tight">
-                NKTT CMS
-              </div>
-              <div className="text-[11px] text-slate-300">College Website Manager</div>
-            </div>
-          </div>
-
-          {sites.length > 0 && (
-            <div className="mt-4 pt-4 border-t border-white/10">
-              <label htmlFor="active-site-select" className="text-[11px] font-medium text-slate-300/90 block mb-1.5">
-                Active Website
-              </label>
-              <div className="relative">
-                <Globe className="w-3.5 h-3.5 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <select
-                  id="active-site-select"
-                  aria-label="Active Website"
-                  value={currentSite?._id || ''}
-                  onChange={(e) => {
-                    const found = sites.find((s) => s._id === e.target.value);
-                    if (found) setCurrentSite(found);
-                  }}
-                  className="w-full appearance-none bg-[#102744] border border-white/15 rounded-lg pl-8 pr-8 py-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                >
-                  {sites.map((s) => (
-                    <option key={s._id} value={s._id} className="bg-[#17365D] text-white">
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-300 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-              {currentSite && (
-                <a
-                  href={`/sites/${currentSite.domain}/`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  View live website
-                </a>
-              )}
-            </div>
-          )}
-        </div>
-
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {navItems
-            .filter(
-              (item) =>
-                (!item.superadminOnly || user?.role === 'superadmin') &&
-                (!item.permission || hasPermission(user, item.permission))
-            )
-            .map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 px-3.5 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 ${
-                      isActive
-                        ? 'bg-[#2563EB] text-white font-semibold shadow-sm'
-                        : 'text-slate-200 hover:bg-white/10 hover:text-white hover:translate-x-0.5'
-                    }`
-                  }
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </NavLink>
-              );
-            })}
-        </nav>
-
-        <div className="p-4 border-t border-white/10 bg-[#132D4E]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-white truncate">{user?.name}</div>
-              <div className="text-xs text-slate-300 truncate">
-                {ROLE_LABELS[user?.role] || user?.role}
-              </div>
-            </div>
-            <button
-              onClick={handleLogout}
-              title="Sign out"
-              className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+      <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto p-3">
+        {items.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors focus-visible:ring-offset-sidebar ${
+                  isActive
+                    ? 'bg-primary text-white shadow-sm ring-1 ring-white/20'
+                    : 'text-slate-100 hover:bg-white/10 hover:text-white'
+                }`
+              }
             >
-              <LogOut className="w-4 h-4" />
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-white/10 bg-sidebar-deep p-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white/10 focus-visible:ring-offset-sidebar"
+              aria-label="Your account menu"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-semibold">
+                {initials(user?.name)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{user?.name}</span>
+                <span className="block truncate text-xs text-slate-300">{ROLE_LABELS[user?.role] || user?.role}</span>
+              </span>
+              <ChevronsUpDown className="h-4 w-4 shrink-0 text-slate-300" aria-hidden="true" />
             </button>
-          </div>
-        </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" side="top" className="w-60">
+            <DropdownMenuLabel>
+              <div className="truncate">{user?.name}</div>
+              <div className="truncate text-xs font-normal text-muted-foreground">{user?.email}</div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={handleLogout}>
+              <LogOut aria-hidden="true" /> Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
+}
+
+export function Layout() {
+  const { pathname } = useLocation();
+  const { fetchSites, loaded, error } = useSiteStore();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useDocumentTitle(titleForPath(pathname));
+
+  useEffect(() => {
+    fetchSites();
+  }, [fetchSites]);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  return (
+    <TooltipProvider delayDuration={200}>
+    <div className="flex h-screen flex-col overflow-hidden bg-background lg:flex-row">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-slate-900 focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+
+      <header className="flex shrink-0 items-center justify-between border-b border-white/10 bg-sidebar px-4 py-3 text-white lg:hidden">
+        <Link to="/" className="flex items-center gap-2.5 rounded-lg">
+          <img src={BRAND.logo} alt="" width="32" height="32" className="h-8 w-8 rounded bg-white object-contain p-0.5" />
+          <span className="text-sm font-bold tracking-tight">{BRAND.short} Website Manager</span>
+        </Link>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="text-white hover:bg-white/10 hover:text-white"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open menu"
+          aria-expanded={mobileOpen}
+        >
+          <MenuIcon className="h-5 w-5" />
+        </Button>
+      </header>
+
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="border-0 bg-sidebar p-0 text-white" hideClose>
+          <SheetTitle className="sr-only">Menu</SheetTitle>
+          <SheetDescription className="sr-only">Pages of the website manager</SheetDescription>
+          <SidebarBody onNavigate={() => setMobileOpen(false)} />
+        </SheetContent>
+      </Sheet>
+
+      <aside className="hidden w-64 shrink-0 lg:block" aria-label="Sidebar">
+        <SidebarBody />
       </aside>
 
-      <main className="flex-1 min-w-0 overflow-y-auto bg-[#F5F7FA]">
-        <div className="max-w-7xl mx-auto p-5 md:p-8">
-          <Outlet />
+      <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto bg-background focus:outline-none">
+        <div className="mx-auto max-w-7xl p-5 md:p-8">
+          {!loaded ? (
+            <LoadingState label="Loading your website" />
+          ) : error ? (
+            <ErrorState
+              title="We could not load your website"
+              message="Please check your internet connection and try again."
+              onRetry={() => fetchSites(true)}
+            />
+          ) : (
+            <Outlet />
+          )}
         </div>
       </main>
     </div>
+    </TooltipProvider>
   );
 }

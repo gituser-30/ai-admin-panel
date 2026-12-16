@@ -6,8 +6,8 @@ import { useToastStore } from '../components/ui/Toast';
 
 const COLOR_PRESETS = [
   {
-    name: 'Keep Original',
-    desc: 'Your website as cloned',
+    name: 'Default NKTT look',
+    desc: 'The current college design',
     backgroundColor: '',
     textColor: '',
     accentColor: '',
@@ -58,7 +58,7 @@ const COLOR_PRESETS = [
 const QUICK_SWATCHES = ['#991b1b', '#1d4ed8', '#047857', '#b45309', '#7c3aed', '#0f172a', '#ffffff'];
 
 const FONT_OPTIONS = [
-  { label: 'Original Website Font', sample: 'Keep the font your site already uses', value: '' },
+  { label: 'Default Font', sample: 'The font the website uses now', value: '' },
   { label: 'Inter', sample: 'Clean & modern for any business', value: 'Inter' },
   { label: 'Poppins', sample: 'Friendly & rounded', value: 'Poppins' },
   { label: 'Roboto', sample: 'Crisp & easy to read', value: 'Roboto' },
@@ -68,7 +68,7 @@ const FONT_OPTIONS = [
 ];
 
 const RADIUS_OPTIONS = [
-  { label: 'Original', previewClass: 'rounded', value: '' },
+  { label: 'Default', previewClass: 'rounded', value: '' },
   { label: 'Square', previewClass: 'rounded-none', value: '0px' },
   { label: 'Slightly Rounded', previewClass: 'rounded-md', value: '6px' },
   { label: 'Soft Rounded', previewClass: 'rounded-xl', value: '12px' },
@@ -120,7 +120,7 @@ export function Theme() {
   };
 
   const handleReset = async () => {
-    if (!window.confirm('Reset all colors, fonts, and button shapes back to the original website?')) return;
+    if (!window.confirm('Reset all colors, fonts, and button shapes back to the default NKTT design?')) return;
     const { data } = await api.post(`/sites/${currentSite._id}/theme/reset`);
     setCssVars(data.theme?.cssVariables || {});
     setDesign({
@@ -132,7 +132,7 @@ export function Theme() {
       buttonRadius: ''
     });
     setPreviewKey((k) => k + 1);
-    addToast('Reset to original website design', 'info');
+    addToast('Reset to default design', 'info');
   };
 
   const applyPreset = (preset) => {
@@ -145,7 +145,7 @@ export function Theme() {
     }));
   };
 
-  if (!currentSite) return <div className="text-slate-500">Select a website first.</div>;
+  if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   const colorVars = Object.entries(cssVars).filter(
     ([k, v]) => /^#[0-9a-f]{3,8}$/i.test(String(v).trim()) && !k.startsWith('--bs-')
@@ -168,7 +168,7 @@ export function Theme() {
             onClick={handleReset}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            <RotateCcw className="w-4 h-4" /> Reset to Original
+            <RotateCcw className="w-4 h-4" /> Reset to Default
           </button>
           <button
             onClick={handleSave}
@@ -226,7 +226,7 @@ export function Theme() {
                         ))}
                       </div>
                     ) : (
-                      <div className="mt-2.5 text-[11px] font-medium text-slate-400">Uses cloned colors</div>
+                      <div className="mt-2.5 text-[11px] font-medium text-slate-400">Uses the default colors</div>
                     )}
                   </button>
                 );
@@ -365,7 +365,7 @@ export function Theme() {
                   <Palette className="w-4 h-4 text-slate-500" />
                   <div>
                     <div className="text-sm font-bold text-slate-900">Extra Brand Colors ({colorVars.length})</div>
-                    <div className="text-xs text-slate-500">Optional fine-tuning for original site palette colors</div>
+                    <div className="text-xs text-slate-500">Optional fine-tuning for the website colors</div>
                   </div>
                 </div>
                 {showAdvanced ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
@@ -433,7 +433,7 @@ export function Theme() {
             </div>
           </div>
 
-          {/* Live Cloned Website Preview */}
+          {/* Live website preview */}
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">Your Live Website</span>

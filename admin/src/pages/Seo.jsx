@@ -60,7 +60,7 @@ export function Seo() {
     setBrokenLinks(data.broken || []);
   };
 
-  if (!currentSite) return <div className="text-slate-500">Select a website first.</div>;
+  if (!currentSite) return <div className="text-slate-500">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   return (
     <div className="space-y-8 max-w-5xl">

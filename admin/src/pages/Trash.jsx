@@ -41,7 +41,7 @@ export function Trash() {
     load();
   };
 
-  if (!currentSite) return <div className="text-[#64748B]">Select a website first.</div>;
+  if (!currentSite) return <div className="text-[#64748B]">Your website is not set up yet. Please contact the NKTT web administrator.</div>;
 
   return (
     <div className="max-w-5xl space-y-6">

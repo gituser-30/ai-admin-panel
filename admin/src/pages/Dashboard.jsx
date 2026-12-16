@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useFeature } from '@/store/configStore';
 import { Link } from 'react-router-dom';
 import {
   Wand2,
@@ -98,7 +99,8 @@ export function Dashboard() {
   const { user } = useAuthStore();
   const { sites, currentSite } = useSiteStore();
 
-  const canClone = hasPermission(user, 'clone:start');
+  const cloneEnabled = useFeature('clone');
+  const canClone = cloneEnabled && hasPermission(user, 'clone:start');
   const canReadPages = hasPermission(user, 'pages:read');
   const canCreatePages = hasPermission(user, 'pages:create');
   const canUpdatePages = hasPermission(user, 'pages:update');
@@ -155,11 +157,11 @@ export function Dashboard() {
         <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#2563EB] flex items-center justify-center mx-auto mb-5">
           <Wand2 className="w-8 h-8" />
         </div>
-        <h1 className="text-2xl font-bold text-[#1E293B] mb-2">Welcome to NKTT CMS</h1>
+        <h1 className="text-2xl font-bold text-[#1E293B] mb-2">Welcome to NKTT Website Manager</h1>
         <p className="text-[#64748B] mb-6">
           {canClone
             ? 'Paste any website link you own or have permission to copy. We will recreate it faithfully and let you edit every text, picture, and button without touching any code.'
-            : 'No website is assigned to your account yet. Please contact your administrator.'}
+            : 'Your website is not set up yet. Please contact the NKTT web administrator.'}
         </p>
         {canClone && (
           <Link
@@ -240,7 +242,7 @@ export function Dashboard() {
             <span className="text-[#CBD5E1] text-sm">|</span>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#E2E8F0] text-xs font-medium text-[#1E293B] shadow-sm">
               <User className="w-3.5 h-3.5 text-[#64748B]" />
-              Welcome, {user?.name || 'Site Owner'}
+              Welcome, {user?.name || 'there'}
             </span>
           </div>
           <div className="flex items-center gap-2.5">
@@ -347,6 +349,7 @@ export function Dashboard() {
           </div>
         </div>
 
+        {cloneEnabled && (
         <div className="group bg-white rounded-2xl border border-[#E2E8F0] border-l-4 border-l-violet-600 p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex items-center gap-4">
           <div className="w-11 h-11 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-200">
             <Sparkles className="w-5 h-5" />
@@ -365,6 +368,7 @@ export function Dashboard() {
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Charts Row */}

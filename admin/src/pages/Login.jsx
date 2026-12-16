@@ -1,15 +1,27 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Lock, Mail, ArrowRight } from 'lucide-react';
-import { useAuthStore } from '../store/authStore';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Lock, Mail, ArrowRight, AlertCircle, Info } from 'lucide-react';
+import { useAuthStore } from '@/store/authStore';
+import { BRAND } from '@/config/brand';
+import { getErrorMessage } from '@/api/client';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 export function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const login = useAuthStore((s) => s.login);
+  const { login, user, loading, sessionExpired } = useAuthStore();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = typeof location.state?.from === 'string' && location.state.from.startsWith('/') ? location.state.from : '/';
+
+  useDocumentTitle('Sign in');
+
+  if (!loading && user) return <Navigate to={from} replace />;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -17,76 +29,80 @@ export function Login() {
     setSubmitting(true);
     try {
       await login(email, password);
-      navigate('/');
+      navigate(from, { replace: true });
     } catch (err) {
-      setError(err.response?.data?.error?.message || 'Could not sign in. Please check your email and password.');
+      setError(getErrorMessage(err, 'Could not sign in. Please check your email and password.'));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50 via-slate-50 to-violet-50 p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200/80 p-8">
-        <div className="flex flex-col items-center text-center mb-7">
-          <div className="p-3 rounded-2xl bg-gradient-to-b from-slate-50 to-white border border-slate-100 shadow-sm mb-4">
-            <img
-              src="https://www.nktt.edu.in/common/assets/img/logo-wide1.png"
-              alt="NKTT College Logo"
-              className="h-28 w-auto max-w-[240px] object-contain mx-auto"
-            />
-          </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">NKTT CMS</h1>
-          <p className="text-sm text-slate-500 mt-1">Sign in to manage your college website</p>
+    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+      <div className="w-full max-w-md rounded-3xl border bg-card p-6 shadow-xl sm:p-8">
+        <div className="mb-7 flex flex-col items-center text-center">
+          <img src={BRAND.logo} alt={BRAND.logoAlt} width="96" height="96" className="mb-4 h-24 w-24 object-contain" />
+          <h1 className="text-2xl font-extrabold tracking-tight">{BRAND.name}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Sign in to update the college website</p>
         </div>
 
+        {sessionExpired && !error && (
+          <div role="status" className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            Your session ended, so please sign in again. You will come back to where you were.
+          </div>
+        )}
         {error && (
-          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
+          <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Email address</label>
+          <div className="grid gap-1.5">
+            <Label htmlFor="login-email">Email address</Label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-              <input
+              <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="login-email"
                 type="email"
                 required
+                autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                placeholder="you@nktt.edu.in"
+                className="pl-10"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+          <div className="grid gap-1.5">
+            <Label htmlFor="login-password">Password</Label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-              <input
+              <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="login-password"
                 type="password"
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="pl-10"
               />
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl shadow-sm transition-all"
-          >
+          <Button type="submit" disabled={submitting} size="lg" className="w-full">
             {submitting ? 'Signing in...' : 'Sign in'}
-            <ArrowRight className="w-4 h-4" />
-          </button>
+            {!submitting && <ArrowRight />}
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            Forgot your password? Ask the NKTT web administrator to help you.
+          </p>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

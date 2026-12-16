@@ -244,6 +244,7 @@ export function Programs() {
         <div className="flex flex-wrap items-center gap-2.5">
           {canCreate && (
             <>
+              {user?.role === 'superadmin' && (
               <button
                 type="button"
                 disabled={syncing}
@@ -253,6 +254,7 @@ export function Programs() {
                 <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
                 {syncing ? 'Importing...' : 'Import from Existing Pages'}
               </button>
+              )}
               <button
                 type="button"
                 onClick={openCreateModal}
@@ -323,8 +325,7 @@ export function Programs() {
           <GraduationCap className="w-10 h-10 text-slate-300 mx-auto" />
           <div className="text-base font-semibold text-slate-800">No programs added yet</div>
           <p className="text-sm text-slate-500 max-w-md mx-auto">
-            Click <strong>Add Program</strong> to create a new course, or click{' '}
-            <strong>Import from Existing Pages</strong> to automatically pull your cloned program pages.
+            Click <strong>Add Program</strong> to create a new course.
           </p>
         </div>
       ) : (
