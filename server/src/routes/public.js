@@ -234,6 +234,21 @@ publicSiteRouter.get(
       deletedAt: null
     }).lean();
 
+    // Case-insensitive path fallback (e.g. /programme/BscCSCC/... vs /programme/bsccscc/...)
+    if (!page && reqPath !== '/') {
+      page = await Page.findOne({
+        siteId: site._id,
+        path: { $regex: new RegExp(`^${escapeRegex(reqPath)}$`, 'i') },
+        status: statusFilter,
+        deletedAt: null
+      }).lean();
+    }
+
+    // Graceful fallback for uncloned PDF/document files referenced from cloned pages
+    if (!page && /\.(pdf|docx?|xlsx?|pptx?)$/i.test(reqPath)) {
+      return res.redirect(302, `https://${site.domain}${reqPath}`);
+    }
+
     if (!page && reqPath.startsWith('/programs/')) {
       const progSlug = reqPath.replace(/^\/programs\//, '').split('/')[0];
       const program = await Program.findOne({

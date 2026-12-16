@@ -384,14 +384,30 @@ export function Programs() {
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                <a
-                  href={`/sites/${currentSite?.domain}${p.targetUrl || `/programs/${p.slug}`}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" /> View Page
-                </a>
+                <div className="flex items-center gap-3">
+                  <a
+                    href={`/sites/${currentSite?.domain}${p.targetUrl || `/programs/${p.slug}`}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> View Page
+                  </a>
+                  {p.syllabusUrl && (
+                    <a
+                      href={
+                        p.syllabusUrl.startsWith('http') || p.syllabusUrl.startsWith('/assets/')
+                          ? p.syllabusUrl
+                          : `/sites/${currentSite?.domain}${p.syllabusUrl}`
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-800"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" /> Syllabus
+                    </a>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-1">
                   {canUpdate && (

@@ -1,11 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import * as cheerio from 'cheerio';
-import Handlebars from 'handlebars';
 import { Program } from '../models/Program.js';
 import { Page } from '../models/Page.js';
 import { Menu } from '../models/Menu.js';
-import { Block } from '../models/Block.js';
 import { asyncHandler, AppError } from '../middleware/error.js';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -42,6 +39,21 @@ async function ensureUniqueSlug(siteId, baseSlug, excludeId = null) {
   }
 }
 
+const FRIENDLY_NAMES = {
+  bscfashiondesign: 'B.Sc. (Fashion Design)',
+  bscinteriordesign: 'B.Sc. (Interior Design)',
+  bsccybersecuritycloudcomp: 'B.Sc. (Cyber Security & Cloud Computing)',
+  bscaiml: 'B.Sc. (AI & Machine Learning)',
+  'msc.(ds)': 'M.Sc. (Data Science)',
+  'm.sc.(i.t.)': 'M.Sc. (Information Technology)',
+  'b.sc.(i.t.)': 'B.Sc. (Information Technology)',
+  'm.a.(eco)': 'M.A. (Economics)',
+  'm.a.(psychology)': 'M.A. (Psychology)',
+  'm.com(adv.a/c)': 'M.Com (Advanced Accountancy)',
+  'm.com(business management)': 'M.Com (Business Management)',
+  'm. com.(e-commerce)': 'M.Com (E-Commerce)'
+};
+
 function inferProgramMeta(title = '', pagePath = '') {
   const combined = `${title} ${pagePath}`.toLowerCase();
   let level = 'Undergraduate (UG)';
@@ -56,18 +68,20 @@ function inferProgramMeta(title = '', pagePath = '') {
   }
 
   let stream = 'Commerce';
-  if (/\b(it|i\.t\.|computer|cs|data science|science|b\.?sc|m\.?sc)\b/i.test(combined)) {
+  if (/\b(it|i\.t\.|computer|cs|cyber|aiml|data science|science|b\.?sc|m\.?sc|bca|fashion|interior)\b/i.test(combined)) {
     stream = 'Science & IT';
   } else if (/\b(bms|b\.?m\.?s|management|bba|mba)\b/i.test(combined)) {
     stream = 'Management';
-  } else if (/\b(arts|b\.?a\.?|m\.?a\.?|eco|economics|history|english|marathi)\b/i.test(combined)) {
+  } else if (/\b(arts|b\.?a\.?|m\.?a\.?|eco|economics|psychology|history|english|marathi)\b/i.test(combined)) {
     stream = 'Arts';
   }
 
-  const cleanTitle = String(title || pagePath)
+  let cleanTitle = String(title || pagePath)
     .split('|')[0]
     .replace(/\s*-\s*NKT.*$/i, '')
     .trim();
+  const mapped = FRIENDLY_NAMES[cleanTitle.toLowerCase()];
+  if (mapped) cleanTitle = mapped;
 
   return { level, stream, cleanTitle: cleanTitle || pagePath };
 }
@@ -119,83 +133,99 @@ function normalizeSitePath(rawUrl = '') {
 
 const DEGREE_TITLE_RX = /\b(b\.?com|m\.?com|b\.?sc|m\.?sc|b\.?a\.?|m\.?a\.?|bms|b\.?m\.?s|baf|bbi|bfm|bmm|bamc|junior college|ph\.?d)\b/i;
 
-async function syncProgramsFromSite(siteId, userId) {
-  const existing = await Program.find({ siteId }).select('targetUrl name slug').lean();
-  const seenUrls = new Set(existing.map((p) => normalizeSitePath(p.targetUrl)).filter(Boolean));
-  const seenNames = new Set(existing.map((p) => p.name.toLowerCase().trim()));
-  const candidates = [];
+const FILE_EXT_RX = /\.(pdf|docx?|xlsx?|pptx?|jpg|jpeg|png|webp|gif|zip|rar)$/i;
+const SUBTAB_RX = /\/programme\/[^/]+\/(syllabus|result|faculty|activities|timetable|achievements|placement|profile)/i;
 
-  // 1. Scan published Pages
-  const candidatePages = await Page.find({
-    siteId,
-    deletedAt: null,
-    status: 'published',
-    $or: [
-      { path: { $regex: /\/programme|\/academics\/programme|\/program|\/department-site/i } },
-      { title: { $regex: DEGREE_TITLE_RX } }
-    ]
-  })
+async function syncProgramsFromSite(siteId, userId) {
+  // Load all published Pages for this site so every imported Program links to a real working page
+  const allPublishedPages = await Page.find({ siteId, deletedAt: null, status: 'published' })
     .select('title path')
     .lean();
+  const publishedExact = new Set(allPublishedPages.map((p) => p.path));
+  const publishedLowerMap = new Map(allPublishedPages.map((p) => [p.path.toLowerCase(), p.path]));
 
-  for (const p of candidatePages) {
-    const cleanPath = normalizeSitePath(p.path);
-    if (!cleanPath) continue;
-    // Skip department-site sub-tabs (Syllabus, Result, Faculty, Activities) so each program appears once
-    if (/\/programme\/[^/]+\/(syllabus|result|faculty|activities|timetable|achievements|placement)/i.test(cleanPath)) {
-      continue;
+  // Remove previously auto-imported broken/file/homepage entries that cause 404s
+  const existingAll = await Program.find({ siteId }).select('_id targetUrl name slug').lean();
+  const invalidIds = [];
+  for (const p of existingAll) {
+    const t = String(p.targetUrl || '').trim();
+    if (
+      !t ||
+      t === '/' ||
+      FILE_EXT_RX.test(t) ||
+      (!t.startsWith('/programs/') && !publishedLowerMap.has(t.toLowerCase()))
+    ) {
+      invalidIds.push(p._id);
     }
-    const { cleanTitle } = inferProgramMeta(p.title, cleanPath);
-    candidates.push({ title: cleanTitle, url: cleanPath, featured: false });
+  }
+  if (invalidIds.length > 0) {
+    await Program.deleteMany({ _id: { $in: invalidIds } });
   }
 
-  // 2. Scan Menus (including nested submenus)
+  const remaining = await Program.find({ siteId }).select('targetUrl name slug').lean();
+  const seenUrls = new Set(remaining.map((p) => normalizeSitePath(p.targetUrl).toLowerCase()).filter(Boolean));
+  const seenNames = new Set(remaining.map((p) => p.name.toLowerCase().trim()));
+  const candidates = [];
+
+  // 1. Scan published Program Pages
+  for (const p of allPublishedPages) {
+    const cleanPath = normalizeSitePath(p.path);
+    if (!cleanPath || cleanPath === '/' || FILE_EXT_RX.test(cleanPath)) continue;
+    const isProgramPage =
+      /\/programme\/[^/]+\/Home\/department-site$/i.test(cleanPath) ||
+      /\/academics\/programme\//i.test(cleanPath);
+    if (!isProgramPage) continue;
+    if (SUBTAB_RX.test(cleanPath)) continue;
+
+    const { cleanTitle } = inferProgramMeta(p.title, cleanPath);
+    if (!cleanTitle || /view more/i.test(cleanTitle)) continue;
+
+    // Look up matching Syllabus page if it exists (e.g. /programme/bcom/Syllabus/department-site)
+    const syllabusGuess = cleanPath.replace(/\/Home\/department-site$/i, '/Syllabus/department-site');
+    const syllabusUrl =
+      syllabusGuess !== cleanPath ? publishedLowerMap.get(syllabusGuess.toLowerCase()) || '' : '';
+
+    candidates.push({
+      title: cleanTitle,
+      url: publishedLowerMap.get(cleanPath.toLowerCase()) || cleanPath,
+      syllabusUrl,
+      featured: /\/programme\//i.test(cleanPath)
+    });
+  }
+
+  // 2. Scan Menus for any extra valid Page links to programs
   const menus = await Menu.find({ siteId }).select('items').lean();
   const walkMenu = (items = []) => {
     for (const item of items) {
       if (!item) continue;
       const lbl = String(item.label || item.title || '').trim();
       const href = normalizeSitePath(item.url || item.href || '');
-      if (href && (/\/programme|\/academics\/programme|\/program/i.test(href) || DEGREE_TITLE_RX.test(lbl))) {
-        if (!/\/(syllabus|result|faculty|activities)\//i.test(href)) {
-          candidates.push({ title: lbl || href, url: href, featured: false });
-        }
+      const exactPage = href ? publishedLowerMap.get(href.toLowerCase()) : null;
+      if (
+        exactPage &&
+        exactPage !== '/' &&
+        !FILE_EXT_RX.test(exactPage) &&
+        !SUBTAB_RX.test(exactPage) &&
+        !/view more/i.test(lbl) &&
+        (/\/programme|\/academics\/programme/i.test(exactPage) || DEGREE_TITLE_RX.test(lbl))
+      ) {
+        const syllabusGuess = exactPage.replace(/\/Home\/department-site$/i, '/Syllabus/department-site');
+        const syllabusUrl =
+          syllabusGuess !== exactPage ? publishedLowerMap.get(syllabusGuess.toLowerCase()) || '' : '';
+        candidates.push({ title: lbl || exactPage, url: exactPage, syllabusUrl, featured: false });
       }
       if (Array.isArray(item.children) && item.children.length > 0) walkMenu(item.children);
     }
   };
   for (const m of menus) walkMenu(m.items);
 
-  // 3. Scan Homepage / Header / Marquee Blocks (e.g. "Programmes Offered" ticker)
-  const blocks = await Block.find({ siteId }).select('template content').lean();
-  for (const b of blocks) {
-    const rawStr = `${b.template || ''} ${JSON.stringify(b.content || {})}`;
-    if (!/programme|program|b\.com|m\.com|b\.sc|m\.sc/i.test(rawStr)) continue;
-    try {
-      const html = Handlebars.compile(b.template || '', { noEscape: true })(b.content || {});
-      const $ = cheerio.load(html, { decodeEntities: false }, false);
-      $('a[href]').each((_, el) => {
-        const $a = $(el);
-        const href = normalizeSitePath($a.attr('href') || '');
-        const text = $a.text().replace(/\s+/g, ' ').trim();
-        if (!href || !text) return;
-        if (/\/programme|\/academics\/programme|\/program/i.test(href) || DEGREE_TITLE_RX.test(text)) {
-          if (!/\/(syllabus|result|faculty|activities)\//i.test(href)) {
-            candidates.push({ title: text, url: href, featured: true });
-          }
-        }
-      });
-    } catch {
-      // ignore malformed block templates
-    }
-  }
-
   let imported = 0;
   for (const c of candidates) {
     const normUrl = normalizeSitePath(c.url);
     const normName = String(c.title || '').trim();
     if (!normUrl || !normName || normName.length < 2) continue;
-    if (seenUrls.has(normUrl) || seenNames.has(normName.toLowerCase())) continue;
+    if (!publishedExact.has(normUrl) && !publishedLowerMap.has(normUrl.toLowerCase())) continue;
+    if (seenUrls.has(normUrl.toLowerCase()) || seenNames.has(normName.toLowerCase())) continue;
 
     const { level, stream, cleanTitle } = inferProgramMeta(normName, normUrl);
     const slug = await ensureUniqueSlug(siteId, makeSlug(cleanTitle));
@@ -207,21 +237,22 @@ async function syncProgramsFromSite(siteId, userId) {
       level,
       stream,
       duration: level === 'Postgraduate (PG)' ? '2 Years' : level === 'Junior College' ? '2 Years' : '3 Years',
-      targetUrl: normUrl,
+      targetUrl: publishedLowerMap.get(normUrl.toLowerCase()) || normUrl,
+      syllabusUrl: c.syllabusUrl || '',
       featured: Boolean(c.featured),
       status: 'published',
       createdBy: userId || null,
       updatedBy: userId || null
     });
-    seenUrls.add(normUrl);
+    seenUrls.add(normUrl.toLowerCase());
     seenNames.add(cleanTitle.toLowerCase());
     imported += 1;
   }
 
-  return { imported, scanned: candidates.length };
+  return { imported, cleaned: invalidIds.length, scanned: candidates.length };
 }
 
-// List programs for a site (auto-imports on first visit if empty)
+// List programs for a site (auto-imports on first visit or cleans stale file links)
 router.get(
   '/sites/:id/programs',
   requirePermission(PERMISSIONS.COLLECTIONS_READ),
@@ -229,7 +260,14 @@ router.get(
   asyncHandler(async (req, res) => {
     const siteId = req.params.id;
     const totalExisting = await Program.countDocuments({ siteId });
-    if (totalExisting === 0) {
+    const hasStaleLinks =
+      totalExisting > 0 &&
+      (await Program.exists({
+        siteId,
+        $or: [{ targetUrl: '/' }, { targetUrl: { $regex: FILE_EXT_RX } }]
+      }));
+
+    if (totalExisting === 0 || hasStaleLinks) {
       await syncProgramsFromSite(siteId, req.user._id);
     }
 
