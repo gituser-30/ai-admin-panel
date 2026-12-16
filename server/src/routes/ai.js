@@ -16,7 +16,7 @@ router.post(
   requirePermission(PERMISSIONS.AI_USE),
   validate({
     body: z.object({
-      text: z.string().min(1),
+      text: z.string().min(1).max(5000),
       action: z.enum(['improve', 'shorter', 'grammar', 'translate', 'alt']).default('improve'),
       targetLanguage: z.string().optional()
     })
@@ -38,8 +38,8 @@ router.post(
   requirePermission(PERMISSIONS.AI_USE),
   validate({
     body: z.object({
-      pageTitle: z.string().min(1),
-      pageText: z.string().default('')
+      pageTitle: z.string().min(1).max(300),
+      pageText: z.string().max(5000).default('')
     })
   }),
   asyncHandler(async (req, res) => {

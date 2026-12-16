@@ -6,10 +6,12 @@ import { authenticate } from '../middleware/auth.js';
 import { requireSiteAccess } from '../middleware/role.js';
 import { requirePermission } from '../middleware/permissions.js';
 import { PERMISSIONS } from '../config/permissions.js';
+import { requireCloneEnabled } from '../middleware/cloneEnabled.js';
 import * as cloneController from '../controllers/cloneController.js';
 
 const router = Router();
 
+router.use(requireCloneEnabled);
 router.use(authenticate);
 
 router.post(

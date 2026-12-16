@@ -6,6 +6,7 @@ import { authenticate } from '../middleware/auth.js';
 import { requireSiteAccess } from '../middleware/role.js';
 import { requirePermission } from '../middleware/permissions.js';
 import { PERMISSIONS } from '../config/permissions.js';
+import { requireCloneEnabled } from '../middleware/cloneEnabled.js';
 import * as sitesController from '../controllers/sitesController.js';
 
 const router = Router();
@@ -16,6 +17,7 @@ router.get('/', requirePermission(PERMISSIONS.SITES_READ), asyncHandler(sitesCon
 
 router.post(
   '/',
+  requireCloneEnabled,
   requirePermission(PERMISSIONS.SITES_CREATE),
   validate({
     body: z.object({
@@ -57,6 +59,7 @@ router.patch(
 
 router.delete(
   '/:id',
+  requireCloneEnabled,
   requirePermission(PERMISSIONS.SITES_DELETE),
   asyncHandler(sitesController.deleteSite)
 );

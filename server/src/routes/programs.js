@@ -12,6 +12,8 @@ import { PERMISSIONS } from '../config/permissions.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 import { escapeRegex } from '../utils/security.js';
 import { logAudit } from '../utils/audit.js';
+import { hasPermission } from '../config/permissions.js';
+import { safeUrl } from '../services/security/sanitizeContent.js';
 
 const router = Router();
 router.use(authenticate);
@@ -86,9 +88,12 @@ function inferProgramMeta(title = '', pagePath = '') {
   return { level, stream, cleanTitle: cleanTitle || pagePath };
 }
 
+const noTags = (max) => z.string().max(max).transform((v) => v.replace(/[<>]/g, ''));
+const urlField = z.string().max(500).transform((v) => safeUrl(v.trim()));
+
 const programBodySchema = z.object({
-  name: z.string().min(1).max(200),
-  shortName: z.string().max(60).optional().default(''),
+  name: noTags(200).pipe(z.string().min(1)),
+  shortName: noTags(60).optional().default(''),
   level: z
     .enum([
       'Undergraduate (UG)',
@@ -99,16 +104,16 @@ const programBodySchema = z.object({
     ])
     .optional()
     .default('Undergraduate (UG)'),
-  stream: z.string().max(100).optional().default('Commerce'),
-  duration: z.string().max(100).optional().default('3 Years'),
-  intake: z.string().max(100).optional().default(''),
-  eligibility: z.string().max(500).optional().default(''),
-  fees: z.string().max(300).optional().default(''),
-  description: z.string().max(5000).optional().default(''),
-  highlights: z.array(z.string()).optional().default([]),
-  targetUrl: z.string().max(500).optional().default(''),
-  syllabusUrl: z.string().max(500).optional().default(''),
-  imageUrl: z.string().max(500).optional().default(''),
+  stream: noTags(100).optional().default('Commerce'),
+  duration: noTags(100).optional().default('3 Years'),
+  intake: noTags(100).optional().default(''),
+  eligibility: noTags(500).optional().default(''),
+  fees: noTags(300).optional().default(''),
+  description: noTags(5000).optional().default(''),
+  highlights: z.array(noTags(300)).max(30).optional().default([]),
+  targetUrl: urlField.optional().default(''),
+  syllabusUrl: urlField.optional().default(''),
+  imageUrl: urlField.optional().default(''),
   featured: z.boolean().optional().default(false),
   order: z.coerce.number().int().optional().default(0),
   status: z.enum(['published', 'draft']).optional().default('published')
@@ -144,24 +149,7 @@ async function syncProgramsFromSite(siteId, userId) {
   const publishedExact = new Set(allPublishedPages.map((p) => p.path));
   const publishedLowerMap = new Map(allPublishedPages.map((p) => [p.path.toLowerCase(), p.path]));
 
-  // Remove previously auto-imported broken/file/homepage entries that cause 404s
-  const existingAll = await Program.find({ siteId }).select('_id targetUrl name slug').lean();
-  const invalidIds = [];
-  for (const p of existingAll) {
-    const t = String(p.targetUrl || '').trim();
-    if (
-      !t ||
-      t === '/' ||
-      FILE_EXT_RX.test(t) ||
-      (!t.startsWith('/programs/') && !publishedLowerMap.has(t.toLowerCase()))
-    ) {
-      invalidIds.push(p._id);
-    }
-  }
-  if (invalidIds.length > 0) {
-    await Program.deleteMany({ _id: { $in: invalidIds } });
-  }
-
+  const invalidIds = []; // never delete programs automatically (F17)
   const remaining = await Program.find({ siteId }).select('targetUrl name slug').lean();
   const seenUrls = new Set(remaining.map((p) => normalizeSitePath(p.targetUrl).toLowerCase()).filter(Boolean));
   const seenNames = new Set(remaining.map((p) => p.name.toLowerCase().trim()));
@@ -252,25 +240,13 @@ async function syncProgramsFromSite(siteId, userId) {
   return { imported, cleaned: invalidIds.length, scanned: candidates.length };
 }
 
-// List programs for a site (auto-imports on first visit or cleans stale file links)
+// List programs for a site (read only; use POST .../programs/sync-from-pages to import)
 router.get(
   '/sites/:id/programs',
   requirePermission(PERMISSIONS.COLLECTIONS_READ),
   requireSiteAccess('id'),
   asyncHandler(async (req, res) => {
     const siteId = req.params.id;
-    const totalExisting = await Program.countDocuments({ siteId });
-    const hasStaleLinks =
-      totalExisting > 0 &&
-      (await Program.exists({
-        siteId,
-        $or: [{ targetUrl: '/' }, { targetUrl: { $regex: FILE_EXT_RX } }]
-      }));
-
-    if (totalExisting === 0 || hasStaleLinks) {
-      await syncProgramsFromSite(siteId, req.user._id);
-    }
-
     const { level, status, q } = req.query;
     const filter = { siteId };
     if (level && level !== 'all') filter.level = level;

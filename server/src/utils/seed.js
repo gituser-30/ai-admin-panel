@@ -3,8 +3,10 @@ import { connectDB } from '../config/db.js';
 import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { logger } from './logger.js';
+import { assertSeedAllowed } from './seedGuard.js';
 
 async function seed() {
+  assertSeedAllowed(env);
   await connectDB();
 
   const existing = await User.findOne({ email: env.SEED_ADMIN_EMAIL.toLowerCase() });

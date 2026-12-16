@@ -22,7 +22,10 @@ if [ "$SKIPWWW" = 0 ]; then run scripts/content/import-missing-pages.js $DRY $RE
 # 3. old URLs that no longer have a page, then page hygiene (uses the redirects above)
 run scripts/content/redirects.js $DRY $REMOTE
 run scripts/content/fix-pages.js $DRY $REMOTE
-# 4. theme css/js, then site-wide settings
+# 4. pictures loaded from other addresses, then smaller versions of every picture
+if [ "$SKIPWWW" = 1 ]; then run scripts/content/localize-images.js $DRY $REMOTE --offline; else run scripts/content/localize-images.js $DRY $REMOTE; fi
+if [ -z "$DRY" ]; then for d in storage/sites/*/; do run scripts/optimize-images.js --site-id "$(basename "$d")"; done; fi
+# 5. theme css/js, then site-wide settings
 run scripts/content/clean-theme-assets.js $DRY $REMOTE
 run scripts/content/apply-site-settings.js $DRY $REMOTE
 echo; echo "== all content scripts finished"

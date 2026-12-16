@@ -80,12 +80,13 @@ async function inspectUpload(buffer) {
     // gifs may be animated: store exactly as uploaded
     return { type, buffer, width: type.width || 0, height: type.height || 0 };
   }
-  let out = buffer;
+  let out;
   try {
     // rotate() applies EXIF orientation; re-encoding drops EXIF (incl. GPS) metadata
     out = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS }).rotate().toBuffer();
   } catch {
-    out = buffer;
+    // never store a file we could not decode and re-encode ourselves
+    throw new AppError('This picture is damaged or unsupported. Please export it again and retry.', 400, 'INVALID_FILE_TYPE');
   }
   return { type, buffer: out, width: type.width, height: type.height };
 }

@@ -8,19 +8,35 @@ import { asyncHandler, AppError } from '../middleware/error.js';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { requireSiteAccess } from '../middleware/role.js';
+import { holdLiveVersion } from '../services/editor/liveVersion.js';
 import {
   assertDepartmentAccess,
   assertSiteAccess,
   getUserDepartmentScope,
   requirePermission
 } from '../middleware/permissions.js';
-import { PERMISSIONS } from '../config/permissions.js';
+import { hasPermission, PERMISSIONS } from '../config/permissions.js';
+import { sanitizeContent } from '../services/security/sanitizeContent.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 import { templatizeBlock } from '../services/clone/06-templatizer.js';
 import { renderCollectionHtml, syncCollectionBlock } from '../services/editor/collectionSync.js';
 
 const router = Router();
 router.use(authenticate);
+
+const ITEM_STATUSES = ['draft', 'published', 'archived'];
+
+/** Only holders of collection_items:publish may make an item live (A2/F11.4). */
+function resolveItemStatus(user, requested, fallback) {
+  const wanted = ITEM_STATUSES.includes(requested) ? requested : fallback;
+  if (wanted === 'published' && !hasPermission(user, PERMISSIONS.COLLECTION_ITEMS_PUBLISH)) {
+    if (requested === 'published') {
+      throw new AppError('You do not have permission to publish items', 403, 'FORBIDDEN');
+    }
+    return 'draft';
+  }
+  return wanted;
+}
 
 async function loadScopedCollection(collectionId, user) {
   const col = await Collection.findById(collectionId);
@@ -57,7 +73,7 @@ router.post(
   requireSiteAccess('id'),
   validate({
     body: z.object({
-      name: z.string().min(1).max(120),
+      name: z.string().min(1).max(120).transform((v) => v.replace(/[<>]/g, '')),
       slug: z.string().optional(),
       fields: z.array(z.any()).optional(),
       departmentId: z.string().nullable().optional()
@@ -91,10 +107,10 @@ router.post(
 
 router.patch(
   '/collections/:id',
-  requirePermission(PERMISSIONS.COLLECTIONS_CREATE),
+  requirePermission(PERMISSIONS.COLLECTIONS_UPDATE),
   asyncHandler(async (req, res) => {
     const col = await loadScopedCollection(req.params.id, req.user);
-    if (req.body.name !== undefined) col.name = String(req.body.name).trim();
+    if (req.body.name !== undefined) col.name = String(req.body.name).replace(/[<>]/g, '').trim();
     if (req.body.fields !== undefined) col.fields = req.body.fields;
     await col.save();
     await syncCollectionBlock(col._id);
@@ -104,7 +120,7 @@ router.patch(
 
 router.post(
   '/collections/:id/add-to-page',
-  requirePermission(PERMISSIONS.COLLECTIONS_CREATE),
+  requirePermission(PERMISSIONS.COLLECTIONS_UPDATE),
   asyncHandler(async (req, res) => {
     const col = await loadScopedCollection(req.params.id, req.user);
     const { pageId, layout = 'cards' } = req.body;
@@ -112,6 +128,7 @@ router.post(
 
     const page = await Page.findOne({ _id: pageId, siteId: col.siteId, deletedAt: null });
     if (!page) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+    assertDepartmentAccess(req.user, page.departmentId);
 
     const items = await CollectionItem.find({
       collectionId: col._id,
@@ -130,7 +147,7 @@ router.post(
       name: col.name,
       template,
       schema,
-      content,
+      content: sanitizeContent(schema, content),
       isGlobal: false,
       locked: false,
       version: 1
@@ -139,6 +156,7 @@ router.post(
     col.listTemplateBlockId = block._id;
     await col.save();
 
+    await holdLiveVersion(req.user, { pageId: page._id });
     page.blockIds.push(block._id);
     await page.save();
     invalidateSiteCache(col.siteId);
@@ -178,7 +196,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const col = await loadScopedCollection(req.params.id, req.user);
 
-    const title = req.body.data?.title || 'item';
+    const data = sanitizeContent(null, req.body.data);
+    const title = String(data.title || 'item');
     const slug = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}-${Date.now().toString().slice(-4)}`;
     const count = await CollectionItem.countDocuments({ collectionId: col._id });
 
@@ -186,9 +205,13 @@ router.post(
       collectionId: col._id,
       siteId: col.siteId,
       departmentId: col.departmentId || null,
-      data: req.body.data || {},
+      data,
       slug,
-      status: req.body.status || 'published',
+      status: resolveItemStatus(
+        req.user,
+        req.body.status,
+        hasPermission(req.user, PERMISSIONS.COLLECTION_ITEMS_PUBLISH) ? 'published' : 'draft'
+      ),
       publishedAt: req.body.publishedAt || new Date(),
       order: count
     });
@@ -207,8 +230,8 @@ router.patch(
     const item = await CollectionItem.findOneAndUpdate(
       { _id: req.params.itemId, collectionId: col._id },
       {
-        ...(req.body.data ? { data: req.body.data } : {}),
-        ...(req.body.status ? { status: req.body.status } : {}),
+        ...(req.body.data ? { data: sanitizeContent(null, req.body.data) } : {}),
+        ...(req.body.status ? { status: resolveItemStatus(req.user, req.body.status, null) } : {}),
         ...(req.body.publishedAt ? { publishedAt: req.body.publishedAt } : {})
       },
       { new: true }

@@ -8,6 +8,7 @@ import { asyncHandler, AppError } from '../middleware/error.js';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { requireSiteAccess } from '../middleware/role.js';
+import { holdLiveVersion } from '../services/editor/liveVersion.js';
 import {
   assertDepartmentAccess,
   assertSiteAccess,
@@ -16,11 +17,47 @@ import {
 } from '../middleware/permissions.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { sanitizeCsvCell } from '../utils/security.js';
+import { escapeText, sanitizeContent } from '../services/security/sanitizeContent.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 import { templatizeBlock } from '../services/clone/06-templatizer.js';
 
 const router = Router();
 router.use(authenticate);
+
+
+const FIELD_TYPES = new Set(['text', 'email', 'tel', 'number', 'textarea', 'select', 'checkbox', 'date', 'url']);
+const EMAIL_RX = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+
+function plain(value, max = 200) {
+  return String(value ?? '').replace(/[<>\r\n]/g, ' ').trim().slice(0, max);
+}
+
+/** Field names become HTML name attributes and submission keys: letters, digits, _ and - only. */
+export function cleanFormFields(fields) {
+  if (!Array.isArray(fields)) return [];
+  return fields.slice(0, 40).map((f, i) => ({
+    name: plain(f?.name, 60).replace(/[^A-Za-z0-9_-]/g, '_') || `field_${i + 1}`,
+    label: plain(f?.label || f?.name || `Field ${i + 1}`, 120),
+    type: FIELD_TYPES.has(f?.type) ? f.type : 'text',
+    required: Boolean(f?.required),
+    options: Array.isArray(f?.options) ? f.options.slice(0, 50).map((o) => plain(o, 120)) : []
+  }));
+}
+
+function cleanEmails(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const bad = arr.filter((e) => !EMAIL_RX.test(String(e)));
+  if (bad.length) throw new AppError('One of the email addresses is not valid', 400, 'VALIDATION_ERROR');
+  return arr.map((e) => String(e).trim().slice(0, 200));
+}
+
+/** Only same-site relative paths: closes the open redirect (L1). */
+function cleanRedirect(url) {
+  const v = String(url ?? '').trim();
+  if (v === '') return '';
+  if (/^\/(?![/\\])/.test(v) && !/[\u0000-\u001f]/.test(v)) return v.slice(0, 300);
+  throw new AppError('The redirect must be a page on this website, such as /thank-you', 400, 'VALIDATION_ERROR');
+}
 
 async function loadScopedForm(formId, user) {
   const form = await FormDef.findById(formId).lean();
@@ -71,10 +108,10 @@ router.post(
     const form = await FormDef.create({
       siteId: req.params.id,
       departmentId: targetDepartmentId || null,
-      name: req.body.name || 'Contact Form',
-      fields: req.body.fields || [],
-      emailTo: req.body.emailTo || [],
-      successMessage: req.body.successMessage || 'Thank you! Your message has been sent.'
+      name: plain(req.body.name || 'Contact Form', 120) || 'Contact Form',
+      fields: cleanFormFields(req.body.fields),
+      emailTo: cleanEmails(req.body.emailTo),
+      successMessage: plain(req.body.successMessage || 'Thank you! Your message has been sent.', 500)
     });
     res.status(201).json({ form });
   })
@@ -87,11 +124,11 @@ router.patch(
     const existing = await loadScopedForm(req.params.id, req.user);
 
     const update = {};
-    if (req.body.name !== undefined) update.name = req.body.name;
-    if (req.body.fields !== undefined) update.fields = req.body.fields;
-    if (req.body.emailTo !== undefined) update.emailTo = req.body.emailTo;
-    if (req.body.successMessage !== undefined) update.successMessage = req.body.successMessage;
-    if (req.body.redirectUrl !== undefined) update.redirectUrl = req.body.redirectUrl;
+    if (req.body.name !== undefined) update.name = plain(req.body.name, 120) || existing.name;
+    if (req.body.fields !== undefined) update.fields = cleanFormFields(req.body.fields);
+    if (req.body.emailTo !== undefined) update.emailTo = cleanEmails(req.body.emailTo);
+    if (req.body.successMessage !== undefined) update.successMessage = plain(req.body.successMessage, 500);
+    if (req.body.redirectUrl !== undefined) update.redirectUrl = cleanRedirect(req.body.redirectUrl);
     if (req.body.honeypot !== undefined) update.honeypot = Boolean(req.body.honeypot);
 
     const form = await FormDef.findByIdAndUpdate(existing._id, update, { new: true });
@@ -120,6 +157,7 @@ router.post(
 
     const page = await Page.findOne({ _id: pageId, siteId: form.siteId, deletedAt: null });
     if (!page) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+    assertDepartmentAccess(req.user, page.departmentId);
 
     const fields = form.fields?.length
       ? form.fields
@@ -129,8 +167,9 @@ router.post(
           { name: 'message', label: 'Message', type: 'textarea', required: true }
         ];
 
-    const fieldsHtml = fields
+    const fieldsHtml = cleanFormFields(fields)
       .map((f) => {
+        f = { ...f, label: escapeText(f.label), name: escapeText(f.name) };
         const reqAttr = f.required ? ' required' : '';
         if (f.type === 'textarea') {
           return `<div style="margin-bottom: 14px;">
@@ -151,7 +190,7 @@ router.post(
 
     const html = `<section style="padding: 48px 20px; background-color: #f8fafc;">
   <div style="max-width: 640px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px;">
-    <h2 style="font-size: 24px; font-weight: 700; margin: 0 0 18px; color: #0f172a;">${form.name}</h2>
+    <h2 style="font-size: 24px; font-weight: 700; margin: 0 0 18px; color: #0f172a;">${escapeText(form.name)}</h2>
     <form action="/api/public/forms/${form._id}/submit" method="POST" data-aicms-form="${form._id}">
       ${fieldsHtml}
       ${honeypotHtml}
@@ -160,19 +199,20 @@ router.post(
   </div>
 </section>`;
 
-    const { template, schema, content } = templatizeBlock(html, form.name);
+    const { template, schema, content } = templatizeBlock(html, plain(form.name, 120));
     const block = await Block.create({
       siteId: form.siteId,
       type: 'form',
-      name: form.name,
+      name: plain(form.name, 120),
       template,
       schema,
-      content,
+      content: sanitizeContent(schema, content),
       isGlobal: false,
       locked: false,
       version: 1
     });
 
+    await holdLiveVersion(req.user, { pageId: page._id });
     page.blockIds.push(block._id);
     await page.save();
     invalidateSiteCache(form.siteId);

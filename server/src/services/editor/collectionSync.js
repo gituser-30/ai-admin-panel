@@ -3,6 +3,7 @@ import { CollectionItem } from '../../models/CollectionItem.js';
 import { Block } from '../../models/Block.js';
 import { templatizeBlock } from '../clone/06-templatizer.js';
 import { invalidateSiteCache } from '../renderer/renderPage.js';
+import { safeUrl } from '../security/sanitizeContent.js';
 
 function escapeHtml(str = '') {
   return String(str)
@@ -22,7 +23,7 @@ export function renderCollectionHtml(col, items, layout = 'cards') {
         const itemTitle = escapeHtml(d.title || item.slug);
         const desc = escapeHtml(d.description || '');
         const date = escapeHtml(d.date || '');
-        const url = d.url ? escapeHtml(d.url) : '';
+        const url = d.url ? escapeHtml(safeUrl(String(d.url))) : '';
         return `<tr>
           <td style="padding: 12px 14px; border-bottom: 1px solid #e2e8f0; font-weight: 600;">${
             url ? `<a href="${url}" style="color: #991b1b; text-decoration: none;">${itemTitle}</a>` : itemTitle
@@ -59,7 +60,7 @@ export function renderCollectionHtml(col, items, layout = 'cards') {
         const itemTitle = escapeHtml(d.title || item.slug);
         const desc = escapeHtml(d.description || '');
         const date = escapeHtml(d.date || '');
-        const url = d.url ? escapeHtml(d.url) : '';
+        const url = d.url ? escapeHtml(safeUrl(String(d.url))) : '';
         return `<div style="padding: 16px 20px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
           <div>
             <h3 style="margin: 0 0 4px; font-size: 17px; font-weight: 700; color: #0f172a;">${itemTitle}</h3>
@@ -86,8 +87,8 @@ export function renderCollectionHtml(col, items, layout = 'cards') {
       const itemTitle = escapeHtml(d.title || item.slug);
       const desc = escapeHtml(d.description || '');
       const date = escapeHtml(d.date || '');
-      const img = d.image ? escapeHtml(d.image) : '';
-      const url = d.url ? escapeHtml(d.url) : '';
+      const img = d.image ? escapeHtml(safeUrl(String(d.image), { allowDataImage: true })) : '';
+      const url = d.url ? escapeHtml(safeUrl(String(d.url))) : '';
       return `<div style="background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;">
         ${img ? `<img src="${img}" alt="${itemTitle}" style="width: 100%; height: 180px; object-fit: cover; display: block;" />` : ''}
         <div style="padding: 18px; flex: 1; display: flex; flex-direction: column;">

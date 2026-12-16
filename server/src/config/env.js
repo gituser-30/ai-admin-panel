@@ -16,8 +16,11 @@ const envSchema = z
     PORT: z.coerce.number().int().positive().default(5000),
     MONGO_URI: z.string().min(1).default('mongodb://localhost:27017/aicms'),
     REDIS_URL: z.string().optional().default(''),
-    JWT_SECRET: z.string().min(16).default(DEV_JWT_SECRET),
-    JWT_REFRESH_SECRET: z.string().min(16).default(DEV_JWT_REFRESH_SECRET),
+    // No defaults: only NODE_ENV=test gets throwaway secrets (see below).
+    JWT_SECRET: z.string().optional().default(''),
+    JWT_REFRESH_SECRET: z.string().optional().default(''),
+    // Number of reverse proxies in front of the server (client IP = Nth address from the right).
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
     COOKIE_SECURE: z
       .enum(['true', 'false', 'auto'])
       .optional()
@@ -27,6 +30,12 @@ const envSchema = z
     GROQ_MODEL: z.string().optional().default('openai/gpt-oss-20b'),
     STORAGE_DRIVER: z.enum(['local']).default('local'),
     PUBLIC_BASE_URL: z.string().default('http://localhost:5000'),
+    // Domain of the Site served at "/". Blank = only the old /sites/<domain> URLs.
+    SITE_DOMAIN: z.string().optional().default(''),
+    // Public origin used for canonicals, sitemap, robots. Blank = PUBLIC_BASE_URL.
+    SITE_URL: z.string().optional().default(''),
+    CLONE_ENABLED: z.enum(['true', 'false']).optional(),
+    PAGE_CACHE_MAX_MB: z.coerce.number().positive().default(64),
     ADMIN_BASE_URL: z.string().default('http://localhost:5173'),
     SMTP_HOST: z.string().optional().default(''),
     SMTP_PORT: z.coerce.number().int().default(587),
@@ -40,22 +49,14 @@ const envSchema = z
     SEED_ADMIN_NAME: z.string().default('Site Owner')
   })
   .superRefine((val, ctx) => {
-    if (val.NODE_ENV === 'production') {
-      if (val.JWT_SECRET === DEV_JWT_SECRET || val.JWT_SECRET.startsWith('change-me')) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['JWT_SECRET'],
-          message: 'JWT_SECRET must be set to a strong, non-default secret in production'
-        });
-      }
-      if (val.JWT_REFRESH_SECRET === DEV_JWT_REFRESH_SECRET || val.JWT_REFRESH_SECRET.startsWith('change-me')) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['JWT_REFRESH_SECRET'],
-          message: 'JWT_REFRESH_SECRET must be set to a strong, non-default secret in production'
-        });
-      }
+    if (val.NODE_ENV === 'test') return;
+    const bad = (path, message) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+    for (const key of ['JWT_SECRET', 'JWT_REFRESH_SECRET']) {
+      const v = val[key];
+      if (v.length < 32) bad(key, `${key} must be set to a random string of at least 32 characters`);
+      else if (v === DEV_JWT_SECRET || v === DEV_JWT_REFRESH_SECRET || /^change-?me/i.test(v)) bad(key, `${key} must not be a placeholder value`);
     }
+    if (val.JWT_SECRET && val.JWT_SECRET === val.JWT_REFRESH_SECRET) bad('JWT_REFRESH_SECRET', 'JWT_REFRESH_SECRET must differ from JWT_SECRET');
   });
 
 const parsed = envSchema.safeParse(process.env);
@@ -65,7 +66,17 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const env = parsed.data;
+const data = parsed.data;
+const isTest = data.NODE_ENV === 'test';
+export const env = {
+  ...data,
+  JWT_SECRET: data.JWT_SECRET || (isTest ? DEV_JWT_SECRET : ''),
+  JWT_REFRESH_SECRET: data.JWT_REFRESH_SECRET || (isTest ? DEV_JWT_REFRESH_SECRET : ''),
+  SITE_DOMAIN: data.SITE_DOMAIN.trim().toLowerCase(),
+  SITE_URL_SET: Boolean(data.SITE_URL.trim()),
+  SITE_URL: (data.SITE_URL.trim() || data.PUBLIC_BASE_URL).replace(/\/+$/, ''),
+  CLONE_ENABLED: data.CLONE_ENABLED ? data.CLONE_ENABLED === 'true' : data.NODE_ENV !== 'production'
+};
 export const STORAGE_ROOT = path.resolve(__dirname, '../../storage');
 export const PLAYWRIGHT_ROOT = path.resolve(__dirname, '../../../.playwright-browsers');
 

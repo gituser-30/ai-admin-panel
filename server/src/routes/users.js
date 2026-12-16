@@ -13,6 +13,7 @@ import {
   PERMISSIONS
 } from '../config/permissions.js';
 import { logAudit } from '../utils/audit.js';
+import crypto from 'crypto';
 
 const ASSIGNABLE_ROLES = ['admin', 'editor', ...NKTT_ROLES];
 
@@ -33,6 +34,15 @@ function assertAllowedSiteIds(actor, requestedSiteIds = [], existingSiteIds = []
   }
 }
 
+/** Nobody may create, change or reset an account that is more powerful than their own. */
+function assertCanManage(actor, { role, permissionOverrides } = {}) {
+  if (actor.role === 'superadmin') return;
+  const extraGrant = (permissionOverrides?.grant || []).some((p) => !hasPermission(actor, p));
+  if (role === 'superadmin' || (role === 'admin' && actor.role !== 'admin') || extraGrant) {
+    throw new AppError('This account has more access than yours, so you cannot manage it', 403, 'FORBIDDEN');
+  }
+}
+
 const router = Router();
 router.use(authenticate);
 
@@ -50,7 +60,7 @@ router.get(
     }
 
     const users = await User.find(filter)
-      .select('-passwordHash -resetTokenHash')
+      .select('-passwordHash -resetTokenHash -tokenVersion')
       .sort({ createdAt: -1 })
       .lean();
     res.json({ users });
@@ -64,7 +74,7 @@ router.post(
     body: z.object({
       name: z.string().min(1),
       email: z.string().email(),
-      password: z.string().min(8),
+      password: z.string().min(8).max(72),
       role: z.enum(ASSIGNABLE_ROLES).default('editor'),
       siteIds: z.array(z.string()).optional(),
       departmentIds: z.array(z.string()).optional(),
@@ -73,6 +83,7 @@ router.post(
     })
   }),
   asyncHandler(async (req, res) => {
+    assertCanManage(req.user, { role: req.body.role });
     const existing = await User.findOne({ email: req.body.email.toLowerCase() });
     if (existing) throw new AppError('A team member with this email already exists', 409, 'EMAIL_EXISTS');
 
@@ -132,6 +143,7 @@ router.patch(
   asyncHandler(async (req, res) => {
     const target = await User.findById(req.params.id);
     if (!target) throw new AppError('Team member not found', 404, 'USER_NOT_FOUND');
+    assertCanManage(req.user, target);
 
     if (target.role === 'superadmin' && req.user.role !== 'superadmin') {
       throw new AppError('Only superadmins can modify superadmin accounts', 403, 'FORBIDDEN');
@@ -140,6 +152,8 @@ router.patch(
     if (req.body.permissionOverrides !== undefined && !hasPermission(req.user, PERMISSIONS.USERS_ASSIGN_PERMISSIONS)) {
       throw new AppError('Only superadmins can modify permission overrides', 403, 'FORBIDDEN');
     }
+
+    if (req.body.role !== undefined) assertCanManage(req.user, { role: req.body.role });
 
     if (req.body.siteIds !== undefined) {
       assertAllowedSiteIds(req.user, req.body.siteIds, target.siteIds);
@@ -160,9 +174,57 @@ router.patch(
       };
     }
 
-    const user = await User.findByIdAndUpdate(req.params.id, update, { new: true }).select('-passwordHash -resetTokenHash');
+    if (req.params.id === req.user._id.toString() && (role !== undefined || active !== undefined || permissionOverrides !== undefined)) {
+      throw new AppError('You cannot change your own role, status or permissions', 403, 'FORBIDDEN');
+    }
+
+    // Role, scope or status changes take effect immediately: older tokens stop working
+    const revoke = role !== undefined || active === false || siteIds !== undefined || departmentIds !== undefined || permissionOverrides !== undefined;
+    const user = await User.findByIdAndUpdate(
+      req.params.id,
+      revoke ? { ...update, $inc: { tokenVersion: 1 } } : update,
+      { new: true }
+    ).select('-passwordHash -resetTokenHash -tokenVersion');
     await logAudit({ userId: req.user._id, action: 'user.update', entityType: 'user', entityId: user._id, details: { fields: Object.keys(update) }, ip: req.ip });
     res.json({ user });
+  })
+);
+
+// Admin-set temporary password for staff who cannot use the email reset (no SMTP, lost mailbox)
+router.post(
+  '/:id/temporary-password',
+  requirePermission(PERMISSIONS.USERS_UPDATE),
+  asyncHandler(async (req, res) => {
+    if (req.params.id === req.user._id.toString()) {
+      throw new AppError('Use "Change password" for your own account', 400, 'CANNOT_RESET_SELF');
+    }
+    const target = await User.findById(req.params.id);
+    if (!target) throw new AppError('Team member not found', 404, 'USER_NOT_FOUND');
+    assertCanManage(req.user, target);
+    if (target.role === 'superadmin' && req.user.role !== 'superadmin') {
+      throw new AppError('Only superadmins can reset superadmin accounts', 403, 'FORBIDDEN');
+    }
+    const scope = getUserDepartmentScope(req.user);
+    if (scope !== null) {
+      const ids = [...(target.departmentIds || []), target.primaryDepartmentId].filter(Boolean).map(String);
+      if (!ids.some((d) => scope.includes(d))) {
+        throw new AppError('You cannot reset this account', 403, 'FORBIDDEN');
+      }
+    }
+
+    const temporaryPassword = crypto.randomBytes(9).toString('base64url');
+    target.passwordHash = await bcrypt.hash(temporaryPassword, 12);
+    target.mustChangePassword = true;
+    target.failedLoginAttempts = 0;
+    target.lockUntil = null;
+    target.resetTokenHash = null;
+    target.resetTokenExpiresAt = null;
+    target.tokenVersion = (target.tokenVersion ?? 0) + 1;
+    await target.save();
+
+    await logAudit({ userId: req.user._id, action: 'user.temporary_password', entityType: 'user', entityId: target._id, details: { email: target.email }, ip: req.ip });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ temporaryPassword, mustChangePassword: true });
   })
 );
 
@@ -176,6 +238,7 @@ router.delete(
 
     const target = await User.findById(req.params.id);
     if (!target) throw new AppError('Team member not found', 404, 'USER_NOT_FOUND');
+    assertCanManage(req.user, target);
 
     if (target.role === 'superadmin' && req.user.role !== 'superadmin') {
       throw new AppError('Only superadmins can delete superadmin accounts', 403, 'FORBIDDEN');

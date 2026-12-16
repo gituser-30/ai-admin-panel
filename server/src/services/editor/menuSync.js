@@ -6,6 +6,7 @@ import { Page } from '../../models/Page.js';
 import { Menu } from '../../models/Menu.js';
 import { templatizeBlock } from '../clone/06-templatizer.js';
 import { invalidateSiteCache } from '../renderer/renderPage.js';
+import { safeUrl } from '../security/sanitizeContent.js';
 
 function makeId() {
   return crypto.randomBytes(5).toString('hex');
@@ -21,8 +22,10 @@ function escapeHtml(str = '') {
 
 function sanitizeUrl(raw) {
   const val = String(raw || '').trim();
-  if (!val || /^javascript:/i.test(val)) return '#';
-  return val.replace(/^\/sites\/[^/]+/, '') || '/';
+  if (!val) return '#';
+  const safe = safeUrl(val);
+  if (safe === '#') return '#';
+  return safe.replace(/^\/sites\/[^/]+/, '') || '/';
 }
 
 /**

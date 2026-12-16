@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import { Site } from '../models/Site.js';
 import { Page } from '../models/Page.js';
 import { Collection } from '../models/Collection.js';
@@ -10,12 +11,16 @@ import { ApprovalRequest } from '../models/ApprovalRequest.js';
 import { AppError } from '../middleware/error.js';
 import { logAudit } from '../utils/audit.js';
 import { hasPermission, PERMISSIONS } from '../config/permissions.js';
+import { validateAnalyticsId, validateDomain, validateGtmId, validateOrganization, validateSiteVerification, cleanPlain } from '../services/security/validators.js';
 import { getUserDepartmentScope } from '../middleware/permissions.js';
 
 const ALLOWED_SETTINGS_KEYS = [
   'logoMediaId',
   'faviconMediaId',
   'analyticsId',
+  'gtmId',
+  'googleSiteVerification',
+  'organization',
   'customHeadHtml',
   'cookieBannerText',
   'maintenanceMode',
@@ -26,6 +31,7 @@ export async function listSites(req, res) {
   const filter =
     req.user.role === 'superadmin' ? {} : { _id: { $in: req.user.siteIds } };
   const sites = await Site.find(filter).sort({ createdAt: -1 }).lean();
+  const canPreview = hasPermission(req.user, PERMISSIONS.PAGES_UPDATE);
 
   const enriched = await Promise.all(
     sites.map(async (site) => {
@@ -34,6 +40,8 @@ export async function listSites(req, res) {
         FormSubmission.countDocuments({ siteId: site._id, status: 'new' }),
         CloneJob.findOne({ siteId: site._id }).sort({ createdAt: -1 }).select('averageSimilarity status').lean()
       ]);
+      if (!canPreview) delete site.previewToken;
+      if (site.settings && !hasPermission(req.user, PERMISSIONS.SITES_SETTINGS_HEAD)) delete site.settings.customHeadHtml;
       return {
         ...site,
         pageCount,
@@ -48,7 +56,7 @@ export async function listSites(req, res) {
 
 export async function createSite(req, res) {
   const { name, domain, sourceUrl } = req.body;
-  const cleanDomain = domain.toLowerCase().trim();
+  const cleanDomain = validateDomain(domain);
   const existing = await Site.findOne({ domain: cleanDomain });
   if (existing) {
     throw new AppError('A website with this domain already exists', 409, 'DOMAIN_EXISTS');
@@ -91,6 +99,10 @@ export async function getSite(req, res) {
     CloneJob.findOne({ siteId: site._id }).sort({ createdAt: -1 }).lean()
   ]);
 
+  if (!hasPermission(req.user, PERMISSIONS.PAGES_UPDATE)) delete site.previewToken;
+  if (site.settings && !hasPermission(req.user, PERMISSIONS.SITES_SETTINGS_HEAD)) {
+    delete site.settings.customHeadHtml;
+  }
   res.json({
     site: {
       ...site,
@@ -114,6 +126,7 @@ export async function getDashboardStats(req, res) {
     collectionsCount,
     mediaCount,
     formsCount,
+    unreadMessages,
     recentPages,
     pendingApprovals
   ] = await Promise.all([
@@ -122,6 +135,9 @@ export async function getDashboardStats(req, res) {
     Collection.countDocuments({ siteId, ...deptFilter }),
     Media.countDocuments({ siteId, ...deptFilter }),
     FormDef.countDocuments({ siteId, ...deptFilter }),
+    hasPermission(req.user, PERMISSIONS.FORMS_SUBMISSIONS_READ) && deptScope === null
+      ? FormSubmission.countDocuments({ siteId, status: 'new' })
+      : Promise.resolve(0),
     Page.find(pageBaseFilter)
       .sort({ updatedAt: -1 })
       .limit(3)
@@ -144,6 +160,7 @@ export async function getDashboardStats(req, res) {
     collectionsCount,
     mediaCount,
     formsCount,
+    unreadMessages,
     recentPages,
     pendingApprovals
   });
@@ -157,17 +174,50 @@ export async function updateSite(req, res) {
 
   const { name, domain, settings } = req.body;
   if (name) site.name = name;
-  if (domain) site.domain = domain.toLowerCase().trim();
+  if (domain) site.domain = validateDomain(domain);
   if (settings) {
     // Only superadmin (or users with SITES_SETTINGS_HEAD) can edit customHeadHtml
     if (settings.customHeadHtml !== undefined && !hasPermission(req.user, PERMISSIONS.SITES_SETTINGS_HEAD)) {
       throw new AppError('Only superadmins can edit custom head code', 403, 'FORBIDDEN');
+    }
+    // Third-party scripts run on every page: same gate as custom head code
+    if (settings.thirdPartyScripts !== undefined && !hasPermission(req.user, PERMISSIONS.SITES_SETTINGS_HEAD)) {
+      throw new AppError('Only superadmins can edit third-party scripts', 403, 'FORBIDDEN');
     }
     const sanitizedSettings = {};
     for (const key of ALLOWED_SETTINGS_KEYS) {
       if (settings[key] !== undefined) {
         sanitizedSettings[key] = settings[key];
       }
+    }
+    if (sanitizedSettings.analyticsId !== undefined) {
+      sanitizedSettings.analyticsId = validateAnalyticsId(sanitizedSettings.analyticsId);
+    }
+    if (sanitizedSettings.gtmId !== undefined) sanitizedSettings.gtmId = validateGtmId(sanitizedSettings.gtmId);
+    if (sanitizedSettings.googleSiteVerification !== undefined) {
+      sanitizedSettings.googleSiteVerification = validateSiteVerification(sanitizedSettings.googleSiteVerification);
+    }
+    if (sanitizedSettings.organization !== undefined) {
+      sanitizedSettings.organization = { ...(site.settings.organization || {}), ...validateOrganization(sanitizedSettings.organization) };
+    }
+    if (sanitizedSettings.cookieBannerText !== undefined) {
+      sanitizedSettings.cookieBannerText = cleanPlain(sanitizedSettings.cookieBannerText, 500);
+    }
+    if (sanitizedSettings.maintenanceMode !== undefined) {
+      sanitizedSettings.maintenanceMode = Boolean(sanitizedSettings.maintenanceMode);
+    }
+    for (const key of ['logoMediaId', 'faviconMediaId']) {
+      if (sanitizedSettings[key] && !mongoose.isValidObjectId(sanitizedSettings[key])) {
+        throw new AppError('Invalid picture', 400, 'VALIDATION_ERROR');
+      }
+    }
+    if (Array.isArray(sanitizedSettings.thirdPartyScripts)) {
+      sanitizedSettings.thirdPartyScripts = sanitizedSettings.thirdPartyScripts.slice(0, 20).map((t) => {
+        if (!/^https:\/\/[A-Za-z0-9.-]+(\/[^\s"'<>]*)?$/.test(String(t?.src ?? ''))) {
+          throw new AppError('Script addresses must start with https://', 400, 'VALIDATION_ERROR');
+        }
+        return { id: cleanPlain(t.id, 60), src: t.src, label: cleanPlain(t.label, 100), enabled: t.enabled !== false };
+      });
     }
     site.settings = { ...site.settings.toObject(), ...sanitizedSettings };
   }

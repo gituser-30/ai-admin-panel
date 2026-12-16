@@ -18,6 +18,18 @@ import { hasPermission, PERMISSIONS } from '../config/permissions.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 import { logAudit } from '../utils/audit.js';
 
+/** Nobody approves or rejects their own submission (F11.8). Superadmin is exempt. */
+function assertReviewable(user, page) {
+  if (
+    page.approvalStatus === 'pending_review' &&
+    page.submittedForReviewBy &&
+    String(page.submittedForReviewBy) === String(user._id) &&
+    user.role !== 'superadmin'
+  ) {
+    throw new AppError('You cannot review a page you submitted yourself', 403, 'FORBIDDEN');
+  }
+}
+
 const router = Router();
 router.use(authenticate);
 
@@ -116,6 +128,7 @@ router.post(
 
     assertSiteAccess(req.user, page.siteId);
     assertDepartmentAccess(req.user, page.departmentId);
+    assertReviewable(req.user, page);
 
     const note = req.body?.note || '';
     const shouldPublish = Boolean(req.body?.publish);
@@ -144,6 +157,7 @@ router.post(
       });
       page.status = 'published';
       page.publishedVersionId = version._id;
+      page.liveVersionId = null;
     }
 
     await page.save();
@@ -192,6 +206,7 @@ router.post(
 
     assertSiteAccess(req.user, page.siteId);
     assertDepartmentAccess(req.user, page.departmentId);
+    assertReviewable(req.user, page);
 
     const note = req.body?.note || '';
     const now = new Date();

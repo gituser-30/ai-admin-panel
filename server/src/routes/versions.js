@@ -12,6 +12,7 @@ import {
   requirePermission
 } from '../middleware/permissions.js';
 import { PERMISSIONS } from '../config/permissions.js';
+import { sanitizeContent } from '../services/security/sanitizeContent.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 
 const router = Router();
@@ -33,7 +34,20 @@ router.get(
     if (entityType) filter.entityType = entityType;
     if (entityId) filter.entityId = entityId;
 
+    // Department-scoped users only see history of their own pages and sections
+    const deptScope = getUserDepartmentScope(req.user);
+    if (deptScope !== null) {
+      const pages = await Page.find({ ...(filter.siteId ? { siteId: filter.siteId } : {}), departmentId: { $in: deptScope } })
+        .select('_id blockIds')
+        .lean();
+      const ids = pages.flatMap((p) => [p._id, ...p.blockIds]);
+      filter.entityId = filter.entityId ? { $in: ids.filter((i) => String(i) === String(filter.entityId)) } : { $in: ids };
+      filter.entityType =
+        entityType && ['page', 'block'].includes(entityType) ? entityType : entityType ? '__none__' : { $in: ['page', 'block'] };
+    }
+
     const versions = await Version.find(filter)
+      .select('-snapshot')
       .populate('createdBy', 'name email')
       .sort({ createdAt: -1 })
       .limit(50)
@@ -57,7 +71,7 @@ router.post(
       await Page.findByIdAndUpdate(ver.entityId, rest);
       if (Array.isArray(ver.snapshot.blocks)) {
         for (const b of ver.snapshot.blocks) {
-          await Block.findByIdAndUpdate(b._id, { content: b.content, hidden: b.hidden });
+          await Block.findByIdAndUpdate(b._id, { content: sanitizeContent(b.schema, b.content), hidden: b.hidden });
         }
       }
     } else if (ver.entityType === 'block') {
@@ -72,6 +86,7 @@ router.post(
         }
       }
       const { _id, ...rest } = ver.snapshot;
+      if (rest.content !== undefined) rest.content = sanitizeContent(rest.schema, rest.content);
       await Block.findByIdAndUpdate(ver.entityId, rest);
     } else if (ver.entityType === 'site-snapshot' && ver.snapshot?.theme) {
       if (getUserDepartmentScope(req.user) !== null) {

@@ -18,7 +18,10 @@ const userSchema = new mongoose.Schema(
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
     resetTokenHash: { type: String, default: null },
-    resetTokenExpiresAt: { type: Date, default: null }
+    resetTokenExpiresAt: { type: Date, default: null },
+    // Bumped on logout, password change/reset, deactivation and role change: older tokens stop working
+    tokenVersion: { type: Number, default: 0 },
+    mustChangePassword: { type: Boolean, default: false }
   },
   { timestamps: true }
 );

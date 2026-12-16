@@ -102,3 +102,13 @@ describe('content scripts: settings and redirects', () => {
     expect(Object.keys(MAP).filter((k) => /\/research\//.test(k))).toHaveLength(14);
   });
 });
+
+describe('localize-images', () => {
+  it('replaces only known picture addresses, anywhere in the content', async () => {
+    const { replaceUrls } = await import('../scripts/content/localize-images.js');
+    const map = { 'https://a.example/x 1.jpg': 'no', 'https://a.example/b.jpg': '/assets/s/b.jpg' };
+    const [out, n] = replaceUrls({ t: '<div style="background:url(https://a.example/b.jpg)">', l: [{ url: 'https://a.example/b.jpg' }], d: 'https://a.example/c.jpg', p: 'https://a.example/b.pdf', k: 3 }, map);
+    expect(n).toBe(2);
+    expect(out).toEqual({ t: '<div style="background:url(/assets/s/b.jpg)">', l: [{ url: '/assets/s/b.jpg' }], d: 'https://a.example/c.jpg', p: 'https://a.example/b.pdf', k: 3 });
+  });
+});

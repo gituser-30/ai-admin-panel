@@ -33,6 +33,8 @@ const pageSchema = new mongoose.Schema(
     order: { type: Number, default: 0 },
     parentPageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Page', default: null },
     publishedVersionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Version', default: null },
+    // Set while unreviewed changes wait: visitors see this saved version (services/editor/liveVersion.js)
+    liveVersionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Version', default: null },
     scheduledPublishAt: { type: Date, default: null },
     likesById: { type: Map, of: Number, default: {} },
     is404: { type: Boolean, default: false },

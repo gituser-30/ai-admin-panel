@@ -9,7 +9,11 @@ const siteSchema = new mongoose.Schema(
     settings: {
       logoMediaId: { type: mongoose.Schema.Types.ObjectId, ref: 'Media', default: null },
       faviconMediaId: { type: mongoose.Schema.Types.ObjectId, ref: 'Media', default: null },
-      analyticsId: { type: String, default: '' },
+      analyticsId: { type: String, default: '', match: [/^(|G-[A-Z0-9]{4,}|UA-\d+-\d+|AW-\d+)$/, 'Invalid analytics ID'] },
+      gtmId: { type: String, default: '', match: [/^(|GTM-[A-Z0-9]{4,10})$/, 'Invalid GTM ID'] },
+      googleSiteVerification: { type: String, default: '', maxlength: 200 },
+      // legalName, telephone, email, address, sameAs, logo, foundingDate... (JSON-LD source)
+      organization: { type: mongoose.Schema.Types.Mixed, default: {} },
       customHeadHtml: { type: String, default: '' },
       cookieBannerText: { type: String, default: '' },
       maintenanceMode: { type: Boolean, default: false },

@@ -9,8 +9,11 @@ import { Collection } from '../models/Collection.js';
 import { CollectionItem } from '../models/CollectionItem.js';
 import { FormDef } from '../models/FormDef.js';
 import { logger } from './logger.js';
+import { env } from '../config/env.js';
+import { assertSeedAllowed } from './seedGuard.js';
 
 export async function seedEditorPersonas() {
+  assertSeedAllowed(env, { password: 'EditorTest123!' });
   await connectDB();
 
   const site = await Site.findOneAndUpdate(

@@ -10,14 +10,48 @@ import { asyncHandler, AppError } from '../middleware/error.js';
 import { authenticate } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { requireSiteAccess } from '../middleware/role.js';
-import { getUserDepartmentScope, requirePermission } from '../middleware/permissions.js';
-import { PERMISSIONS } from '../config/permissions.js';
+import {
+  assertDepartmentAccess,
+  assertSiteAccess,
+  getUserDepartmentScope,
+  requirePermission
+} from '../middleware/permissions.js';
+import { FormDef } from '../models/FormDef.js';
+import { hasPermission, PERMISSIONS } from '../config/permissions.js';
+import { sanitizeContent } from '../services/security/sanitizeContent.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
 import { escapeRegex } from '../utils/security.js';
 import { logAudit } from '../utils/audit.js';
 
 const router = Router();
 router.use(authenticate);
+
+async function searchMessages(req, regex) {
+  if (!hasPermission(req.user, PERMISSIONS.FORMS_SUBMISSIONS_READ)) return [];
+  const deptScope = getUserDepartmentScope(req.user);
+  const filter = { siteId: req.params.id };
+  if (deptScope !== null) {
+    const forms = await FormDef.find({ siteId: req.params.id, departmentId: { $in: deptScope } }).select('_id').lean();
+    filter.formId = { $in: forms.map((f) => f._id) };
+  }
+  const rows = await FormSubmission.find(filter)
+    .sort({ createdAt: -1 })
+    .limit(50)
+    .select('formId data status createdAt')
+    .lean();
+  return rows.filter((r) => regex.test(JSON.stringify(r.data || {}))).slice(0, 10);
+}
+
+// Block ids a user may bulk-edit: everything for global roles, department pages for scoped roles
+async function editableBlockFilter(user, siteId) {
+  const deptScope = getUserDepartmentScope(user);
+  if (deptScope === null) return { siteId };
+  const pages = await Page.find({ siteId, departmentId: { $in: deptScope } }).select('blockIds').lean();
+  const ids = pages.flatMap((p) => p.blockIds);
+  return { siteId, isGlobal: { $ne: true }, _id: { $in: ids } };
+}
+
+const MAX_REPLACE_BLOCKS = 500;
 
 // Unified Admin Search across pages, collection items, media, and messages
 router.get(
@@ -45,11 +79,7 @@ router.get(
         .select('originalFilename url alt')
         .limit(10)
         .lean(),
-      FormSubmission.find({ siteId: req.params.id })
-        .sort({ createdAt: -1 })
-        .limit(50)
-        .lean()
-        .then((rows) => rows.filter((r) => regex.test(JSON.stringify(r.data || {}))).slice(0, 10))
+      searchMessages(req, regex)
     ]);
 
     res.json({ pages, items, media, messages });
@@ -59,7 +89,7 @@ router.get(
 // Find-and-replace preview across all blocks in a site
 router.post(
   '/sites/:id/find-replace/preview',
-  requirePermission(PERMISSIONS.BLOCKS_UPDATE),
+  requirePermission(PERMISSIONS.BLOCKS_UPDATE, PERMISSIONS.BLOCKS_BULK_REPLACE),
   requireSiteAccess('id'),
   validate({
     body: z.object({
@@ -71,15 +101,16 @@ router.post(
     const { find, caseSensitive = false } = req.body;
     const flags = caseSensitive ? 'g' : 'gi';
     const regex = new RegExp(escapeRegex(find), flags);
+    const testRx = new RegExp(escapeRegex(find), caseSensitive ? '' : 'i');
 
-    const blocks = await Block.find({ siteId: req.params.id }).select('name type content').lean();
+    const blocks = await Block.find(await editableBlockFilter(req.user, req.params.id)).select('name type content').lean();
     const matches = [];
 
     for (const b of blocks) {
       for (const [k, v] of Object.entries(b.content || {})) {
-        if (typeof v === 'string' && regex.test(v)) {
+        if (typeof v === 'string' && testRx.test(v)) {
           matches.push({ blockId: b._id, blockName: b.name, field: k, preview: v.slice(0, 160) });
-        } else if (v && typeof v === 'object' && typeof v.label === 'string' && regex.test(v.label)) {
+        } else if (v && typeof v === 'object' && typeof v.label === 'string' && testRx.test(v.label)) {
           matches.push({ blockId: b._id, blockName: b.name, field: `${k}.label`, preview: v.label });
         }
       }
@@ -92,7 +123,7 @@ router.post(
 // Find-and-replace apply (creates a Version snapshot per modified block for undo)
 router.post(
   '/sites/:id/find-replace/apply',
-  requirePermission(PERMISSIONS.BLOCKS_UPDATE),
+  requirePermission(PERMISSIONS.BLOCKS_UPDATE, PERMISSIONS.BLOCKS_BULK_REPLACE),
   requireSiteAccess('id'),
   validate({
     body: z.object({
@@ -106,9 +137,15 @@ router.post(
     const { find, replace, caseSensitive = false, skipBlockIds = [] } = req.body;
     const skipSet = new Set(skipBlockIds);
     const regex = new RegExp(escapeRegex(find), caseSensitive ? 'g' : 'gi');
+    const testRx = new RegExp(escapeRegex(find), caseSensitive ? '' : 'i');
 
-    const blocks = await Block.find({ siteId: req.params.id });
+    const blocks = await Block.find(await editableBlockFilter(req.user, req.params.id));
     let updatedBlocks = 0;
+    const replacer = () => replace;
+    const wouldChange = blocks.filter((b) => !skipSet.has(String(b._id)) && testRx.test(JSON.stringify(b.content || {}))).length;
+    if (wouldChange > MAX_REPLACE_BLOCKS) {
+      throw new AppError(`This would change ${wouldChange} sections. Narrow the search first.`, 400, 'TOO_MANY_MATCHES');
+    }
 
     for (const block of blocks) {
       if (skipSet.has(String(block._id))) continue;
@@ -116,11 +153,11 @@ router.post(
       const nextContent = { ...(block.content || {}) };
 
       for (const [k, v] of Object.entries(nextContent)) {
-        if (typeof v === 'string' && regex.test(v)) {
-          nextContent[k] = v.replace(regex, replace);
+        if (typeof v === 'string' && testRx.test(v)) {
+          nextContent[k] = v.replace(regex, replacer);
           changed = true;
-        } else if (v && typeof v === 'object' && typeof v.label === 'string' && regex.test(v.label)) {
-          nextContent[k] = { ...v, label: v.label.replace(regex, replace) };
+        } else if (v && typeof v === 'object' && typeof v.label === 'string' && testRx.test(v.label)) {
+          nextContent[k] = { ...v, label: v.label.replace(regex, replacer) };
           changed = true;
         }
       }
@@ -134,7 +171,7 @@ router.post(
           note: `Find & Replace: "${find}" -> "${replace}"`,
           createdBy: req.user._id
         });
-        block.content = nextContent;
+        block.content = sanitizeContent(block.schema, nextContent);
         block.version += 1;
         await block.save();
         updatedBlocks += 1;
@@ -167,8 +204,13 @@ router.post(
   }),
   asyncHandler(async (req, res) => {
     const { pageIds, action } = req.body;
-    if (action === 'publish' && !req.user.permissions?.includes?.(PERMISSIONS.PAGES_PUBLISH) && req.user.role === 'editor') {
-      throw new AppError('Editors cannot bulk publish directly', 403, 'FORBIDDEN');
+    const needed = {
+      publish: PERMISSIONS.PAGES_PUBLISH,
+      unpublish: PERMISSIONS.PAGES_UNPUBLISH,
+      trash: PERMISSIONS.PAGES_DELETE
+    }[action];
+    if (!hasPermission(req.user, needed)) {
+      throw new AppError('You do not have permission to perform this action', 403, 'FORBIDDEN');
     }
 
     const deptScope = getUserDepartmentScope(req.user);
@@ -180,9 +222,9 @@ router.post(
 
     const update =
       action === 'publish'
-        ? { status: 'published', updatedBy: req.user._id }
+        ? { status: 'published', liveVersionId: null, updatedBy: req.user._id }
         : action === 'unpublish'
-          ? { status: 'draft', updatedBy: req.user._id }
+          ? { status: 'draft', liveVersionId: null, updatedBy: req.user._id }
           : { deletedAt: new Date(), status: 'draft', updatedBy: req.user._id };
 
     const result = await Page.updateMany(filter, update);
@@ -198,6 +240,8 @@ router.get(
   asyncHandler(async (req, res) => {
     const media = await Media.findById(req.params.id).lean();
     if (!media) throw new AppError('Picture not found', 404, 'MEDIA_NOT_FOUND');
+    assertSiteAccess(req.user, media.siteId);
+    if (getUserDepartmentScope(req.user) !== null) assertDepartmentAccess(req.user, media.departmentId);
 
     const blocks = await Block.find({ siteId: media.siteId }).select('_id name content template').lean();
     const usedInBlockIds = blocks

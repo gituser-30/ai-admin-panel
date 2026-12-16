@@ -5,6 +5,7 @@ import { asyncHandler, AppError } from '../middleware/error.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
 import {
+  assertSiteAccess,
   getUserDepartmentScope,
   requireDepartmentAccess,
   requirePermission
@@ -30,6 +31,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const filter = {};
     if (req.query.siteId) {
+      assertSiteAccess(req.user, req.query.siteId);
       filter.siteId = req.query.siteId;
     }
     if (req.query.active === 'true') filter.active = true;
@@ -91,6 +93,7 @@ router.post(
       throw new AppError('Department slug could not be derived', 400, 'VALIDATION_ERROR');
     }
     const siteId = req.body.siteId || null;
+    if (siteId) assertSiteAccess(req.user, siteId);
 
     const existing = await Department.findOne({
       siteId,
@@ -155,6 +158,8 @@ router.patch(
       throw new AppError('Department not found', 404, 'DEPARTMENT_NOT_FOUND');
     }
 
+    assertSiteAccess(req.user, department.siteId);
+    if (req.body.siteId) assertSiteAccess(req.user, req.body.siteId);
     const nextSiteId = req.body.siteId !== undefined ? req.body.siteId || null : department.siteId;
     const nextCode = req.body.code !== undefined ? req.body.code.toUpperCase().trim() : department.code;
     const nextSlug = req.body.slug !== undefined ? toSlug(req.body.slug) : department.slug;

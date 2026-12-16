@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import { templatizeBlock } from '../clone/06-templatizer.js';
 import { sanitizeRichText } from '../security/sanitizeHtml.js';
 import { AppError } from '../../middleware/error.js';
+import { safeUrl, safeStyleValue, sanitizeAttrText } from '../security/sanitizeContent.js';
 
 const STYLE_WHITELIST = new Set([
   'color',
@@ -157,6 +158,24 @@ function buildFieldMarkup({ fieldType = 'text', label = 'New Field', placeholder
 </div>`;
 }
 
+
+function cleanUpdates(u) {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return {};
+  const out = { ...u };
+  for (const k of ['text', 'label']) {
+    if (out[k] !== undefined) out[k] = String(out[k]).replace(/[<>]/g, '');
+  }
+  for (const k of ['alt', 'placeholder']) {
+    if (out[k] !== undefined) out[k] = sanitizeAttrText(String(out[k]));
+  }
+  if (out.options !== undefined) {
+    out.options = (Array.isArray(out.options) ? out.options : String(out.options).split(/[\n,]/)).map((o) =>
+      sanitizeAttrText(String(o).replace(/[<>]/g, ''))
+    );
+  }
+  return out;
+}
+
 function parseStyleString(styleStr = '') {
   const map = new Map();
   for (const decl of styleStr.split(';')) {
@@ -188,9 +207,9 @@ function resolveElementByPath($, pathIndices) {
 function sanitizeHref(raw) {
   const val = String(raw || '').trim();
   if (!val) return '#';
-  if (/^javascript:/i.test(val)) return '#';
+  if (safeUrl(val) === '#' && val !== '#') return '#';
   // Strip /sites/<domain> prefix if copied from preview
-  const stripped = val.replace(/^\/sites\/[^/]+/, '');
+  const stripped = safeUrl(val.replace(/^\/sites\/[^/]+/, ''));
   return stripped || '/';
 }
 
@@ -203,7 +222,8 @@ export function applyDomAction(block, payload) {
   const concreteHtml = compiled(block.content || {});
   const $ = cheerio.load(concreteHtml, { decodeEntities: false }, false);
 
-  const { action, elementPath, updates = {}, insertType, position = 'after' } = payload;
+  const { action, elementPath, updates: rawUpdates = {}, insertType, position = 'after' } = payload;
+  const updates = cleanUpdates(rawUpdates);
 
   if (action === 'update_section_style') {
     const rootEl = $.root().children().first();
@@ -217,7 +237,10 @@ export function applyDomAction(block, payload) {
       if (val === '' || val === null) {
         styleMap.delete(normProp);
       } else {
-        styleMap.set(normProp, String(val));
+        {
+          const okVal = safeStyleValue(val);
+          if (okVal !== null) styleMap.set(normProp, okVal);
+        }
       }
     }
     const serialized = serializeStyleMap(styleMap);
@@ -253,11 +276,11 @@ export function applyDomAction(block, payload) {
       }
 
       if (updates.src !== undefined && target.is('img')) {
-        target.attr('src', String(updates.src).trim());
+        target.attr('src', safeUrl(String(updates.src).trim(), { allowDataImage: true }));
       }
 
       if (updates.src !== undefined && target.is('iframe, video')) {
-        const videoSrc = normalizeVideoUrl(updates.src);
+        const videoSrc = safeUrl(normalizeVideoUrl(updates.src), { httpsOnly: true });
         if (target.is('iframe')) {
           target.attr('src', videoSrc);
         } else {
@@ -279,7 +302,10 @@ export function applyDomAction(block, payload) {
           if (val === '' || val === null) {
             styleMap.delete(normProp);
           } else {
-            styleMap.set(normProp, String(val));
+            {
+          const okVal = safeStyleValue(val);
+          if (okVal !== null) styleMap.set(normProp, okVal);
+        }
           }
         }
         const serialized = serializeStyleMap(styleMap);
@@ -309,7 +335,7 @@ export function applyDomAction(block, payload) {
       }
       if (updates.src !== undefined) {
         const img = cloned.is('img') ? cloned : cloned.find('img').first();
-        if (img.length > 0) img.attr('src', String(updates.src).trim());
+        if (img.length > 0) img.attr('src', safeUrl(String(updates.src).trim(), { allowDataImage: true }));
       }
       nodeToClone.after(cloned);
     } else if (action === 'delete_element') {
@@ -339,7 +365,7 @@ export function applyDomAction(block, payload) {
         $newEl.root().children().first().attr('href', sanitizeHref(updates.href));
       }
       if (updates.src && $newEl.root().children().first().is('img')) {
-        $newEl.root().children().first().attr('src', String(updates.src).trim());
+        $newEl.root().children().first().attr('src', safeUrl(String(updates.src).trim(), { allowDataImage: true }));
       }
       if (position === 'inside') {
         target.append($newEl.html());
@@ -461,7 +487,7 @@ export function applyDomAction(block, payload) {
         clonedSlide.removeClass('active');
         if (updates.src) {
           const img = clonedSlide.is('img') ? clonedSlide : clonedSlide.find('img').first();
-          if (img.length > 0) img.attr('src', String(updates.src).trim());
+          if (img.length > 0) img.attr('src', safeUrl(String(updates.src).trim(), { allowDataImage: true }));
         }
         if (updates.alt) {
           const img = clonedSlide.is('img') ? clonedSlide : clonedSlide.find('img').first();

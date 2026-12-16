@@ -6,11 +6,25 @@ import { requireSiteAccess } from '../middleware/role.js';
 import { assertSiteAccess, requirePermission } from '../middleware/permissions.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { invalidateSiteCache } from '../services/renderer/renderPage.js';
+import { safeUrl } from '../services/security/sanitizeContent.js';
 import {
   ensureSiteMenusPopulated,
   extractSiteMenusFromBlocks,
   syncMenuToNavbarBlocks
 } from '../services/editor/menuSync.js';
+
+/** Menu labels and URLs end up in the navbar HTML: clean them on write (F1/F13). */
+function cleanMenuItems(items, depth = 0) {
+  if (!Array.isArray(items) || depth > 5) return [];
+  return items.slice(0, 100).map((it) => ({
+    id: String(it?.id ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),
+    label: String(it?.label ?? '').replace(/[<>]/g, '').slice(0, 200),
+    url: safeUrl(String(it?.url ?? '#')),
+    newTab: Boolean(it?.newTab),
+    isHomeIcon: Boolean(it?.isHomeIcon),
+    children: cleanMenuItems(it?.children, depth + 1)
+  }));
+}
 
 const router = Router();
 router.use(authenticate);
@@ -34,7 +48,7 @@ router.post(
     for (const spec of extracted) {
       await Menu.findOneAndUpdate(
         { siteId: req.params.id, name: spec.name },
-        { siteId: req.params.id, name: spec.name, items: spec.items },
+        { siteId: req.params.id, name: spec.name, items: cleanMenuItems(spec.items) },
         { upsert: true, new: true }
       );
     }
@@ -48,7 +62,8 @@ router.post(
   requirePermission(PERMISSIONS.MENUS_WRITE),
   requireSiteAccess('id'),
   asyncHandler(async (req, res) => {
-    const { name = 'main', items = [] } = req.body;
+    const name = String(req.body.name || 'main').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'main';
+    const items = cleanMenuItems(req.body.items);
     const menu = await Menu.findOneAndUpdate(
       { siteId: req.params.id, name },
       { siteId: req.params.id, name, items },
@@ -69,7 +84,7 @@ router.patch(
 
     assertSiteAccess(req.user, existing.siteId);
 
-    const items = req.body.items || [];
+    const items = cleanMenuItems(req.body.items);
     const menu = await Menu.findByIdAndUpdate(
       req.params.menuId,
       { items },

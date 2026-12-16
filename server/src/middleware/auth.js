@@ -15,10 +15,14 @@ export async function authenticate(req, _res, next) {
       throw new AppError('Please sign in to continue', 401, 'UNAUTHORIZED');
     }
 
-    const payload = jwt.verify(token, env.JWT_SECRET);
+    const payload = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
     const user = await User.findById(payload.sub).select('-passwordHash');
     if (!user || !user.active) {
       throw new AppError('Your account is inactive or no longer exists', 401, 'UNAUTHORIZED');
+    }
+
+    if ((payload.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+      throw new AppError('Your session has expired. Please sign in again.', 401, 'UNAUTHORIZED');
     }
 
     req.user = user;
