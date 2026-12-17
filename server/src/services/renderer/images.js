@@ -105,12 +105,11 @@ export function optimizeImages(units, site, { structural = true } = {}) {
     for (const el of u.$('img').toArray()) {
       const $el = u.$(el);
       if ($el.closest(HIDDEN_SEL).length) continue;
-      if (u.global) {
-        if (!headerImg) headerImg = el;
-        continue;
-      }
-      const w = Number($el.attr('width'));
-      if (/logo|icon|avatar/i.test(`${$el.attr('class') || ''} ${$el.attr('src') || ''}`) || (w && w < 120)) continue;
+      if (u.global && !headerImg) headerImg = el;
+      // The main picture is the first large one: never a logo, icon or small image
+      const label = `${$el.attr('class') || ''} ${$el.attr('src') || ''} ${$el.attr('alt') || ''}`;
+      const w = Number($el.attr('width')) || findEntry(manifestFor, $el.attr('src') || $el.attr('data-src') || '')?.width || 0;
+      if (/logo|icon|avatar/i.test(label) || (w && w < 400)) continue;
       if (!hero) hero = el;
     }
     if (hero) break;

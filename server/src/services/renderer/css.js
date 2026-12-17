@@ -1,6 +1,8 @@
 import fs from 'fs';
 import crypto from 'crypto';
 import { getThemeAssets } from './themeAssets.js';
+import { getPurgedCss, schedulePurge, prunePageCss } from './cssPurge.js';
+import { cacheInvalidatePrefix } from './pageCache.js';
 
 // Screen-reader-only text, UA heading defaults for re-tagged headings, image aspect ratio.
 const PRELUDE = `
@@ -74,9 +76,15 @@ const bundles = new Map(); // hash -> { css, siteId }
 const siteBundle = new Map(); // `${siteId}:${updatedAt}` -> { at, value }
 const TTL_MS = 5 * 60_000;
 
-export function invalidateCssCache(siteId) {
+const contentChanged = new Set(); // sites whose sections changed since the last trim
+
+export function invalidateCssCache(siteId, { content = true } = {}) {
   for (const k of siteBundle.keys()) if (k.startsWith(`${siteId}:`)) siteBundle.delete(k);
+  if (content) contentChanged.add(String(siteId));
 }
+
+// Small enough to put in the page itself, which saves a render-blocking request
+const INLINE_MAX = 40 * 1024;
 
 export function getBundleById(siteId, hash) {
   const b = bundles.get(hash);
@@ -92,7 +100,7 @@ export async function getSiteCss(site) {
   const hit = siteBundle.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
 
-  const { css: files } = await getThemeAssets(site._id);
+  const { css: files, js } = await getThemeAssets(site._id);
   const imports = [];
   const parts = [PRELUDE];
   for (const f of files) {
@@ -115,11 +123,23 @@ export async function getSiteCss(site) {
   parts.push(designCss(site.theme?.design));
   parts.push(RUNTIME_FIXES);
 
-  const css = aliasHeadingSelectors(`${imports.join('\n')}\n${parts.join('\n')}`);
+  const fullCss = aliasHeadingSelectors(`${imports.join('\n')}\n${parts.join('\n')}`);
+  const fullHash = crypto.createHash('sha1').update(fullCss).digest('hex').slice(0, 12);
+  const purged = getPurgedCss(site._id, fullHash);
+  if (!purged || contentChanged.delete(String(site._id))) {
+    schedulePurge(site._id, fullCss, fullHash, js.map((f) => f.file), () => {
+      invalidateCssCache(site._id, { content: false });
+      prunePageCss(site._id, '');
+      cacheInvalidatePrefix(`${site._id}:`);
+    }, purged ? {} : { delay: 1000 });
+  }
+  const css = purged || fullCss;
   const hash = crypto.createHash('sha1').update(css).digest('hex').slice(0, 12);
   bundles.set(hash, { css, siteId: String(site._id) });
-  if (bundles.size > 40) bundles.delete(bundles.keys().next().value);
-  const value = { css, hash, href: `/assets/${site._id}/_css/site.${hash}.css` };
+  // The editor's preview always uses the full stylesheet, so a newly added section looks right at once
+  if (purged) bundles.set(fullHash, { css: fullCss, siteId: String(site._id) });
+  while (bundles.size > 40) bundles.delete(bundles.keys().next().value);
+  const value = { css, hash, href: `/assets/${site._id}/_css/site.${hash}.css`, fullHref: `/assets/${site._id}/_css/site.${fullHash}.css`, inline: Boolean(purged) && css.length <= INLINE_MAX, trimmed: Boolean(purged), jsFiles: js.map((f) => f.file) };
   siteBundle.set(key, { at: Date.now(), value });
   return value;
 }

@@ -20,8 +20,12 @@ import { gtmNoscript } from './analytics.js';
 import { CLIENT_JS_URL } from './clientAssets.js';
 import { EDIT_OVERLAY_SCRIPT } from './editOverlay.js';
 import { cacheGet, cacheSet, cacheInvalidatePrefix, makeEntry } from './pageCache.js';
+import { getPageCss } from './cssPurge.js';
 
 registerHandlebarsHelpers();
+
+// Largest page stylesheet that is put inside the page; above it the shared stylesheet is used
+const PAGE_INLINE_MAX = 48 * 1024;
 
 export function invalidateSiteCache(siteId) {
   cacheInvalidatePrefix(`${siteId}:`);
@@ -117,12 +121,28 @@ export async function renderPageEntry({ site, page: storedPage, basePath, isPrev
     })
     .join('\n');
 
+  // Each page gets the few rules it uses inside its own <head>; the site stylesheet then loads without
+  // blocking the first paint, for anything scripts switch on later (menus, pop-ups).
+  // PAGE_CSS=off turns per-page styles off (for comparing speed, or if a page ever looks wrong)
+  const pageStyles = cacheable && css.trimmed && process.env.PAGE_CSS !== 'off'
+    ? getPageCss({ siteId: site._id, siteCss: css.css, siteHash: css.hash, html: body, jsFiles: css.jsFiles, onReady: () => cacheInvalidatePrefix(key) })
+    : null;
+  // After the page has loaded, so it never competes with the first paint
+  const asyncSite = `<script>addEventListener('load',function(){setTimeout(function(){var l=document.createElement('link');l.rel='stylesheet';l.href=${JSON.stringify(css.href)};document.head.appendChild(l)},0)})</script><noscript><link rel="stylesheet" href="${css.href}"></noscript>`;
+  // Measured: a page's own styles help only when they fit inside the page; a separate file is slower
+  // than the shared stylesheet, which the browser already has after the first page.
+  let styleTags;
+  if (!cacheable) styleTags = `<link rel="stylesheet" href="${css.fullHref}">`;
+  else if (pageStyles && pageStyles.css.length <= PAGE_INLINE_MAX) styleTags = `<style id="page-css">${pageStyles.css.replace(/<\/style/gi, '<\\/style')}</style>\n${asyncSite}`;
+  else if (css.inline) styleTags = `<style id="site-css">${css.css.replace(/<\/style/gi, '<\\/style')}</style>`;
+  else styleTags = `<link rel="stylesheet" href="${css.href}">`;
+
   const html = `<!doctype html>
 <html lang="${esc(site.headMeta?.lang || 'en')}" dir="${site.headMeta?.dir === 'rtl' ? 'rtl' : 'ltr'}">
 <head>
 ${head}
 ${preload}
-<link rel="stylesheet" href="${css.href}">
+${styleTags}
 ${googleFontLink(cssSafeDesign(site.theme?.design))}
 ${bgCss ? `<style>${bgCss}</style>` : ''}
 ${blockCss}
