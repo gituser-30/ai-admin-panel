@@ -3,6 +3,22 @@ import crypto from 'crypto';
 import { getThemeAssets } from './themeAssets.js';
 import { getPurgedCss, schedulePurge, prunePageCss } from './cssPurge.js';
 import { cacheInvalidatePrefix } from './pageCache.js';
+import path from 'path';
+import { STORAGE_ROOT } from '../../config/env.js';
+
+// Files the stylesheet points at (fonts, background pictures) get a version tag from their size and
+// date, so browsers may keep them for a year and still fetch a replaced file.
+const SITE_FILE_URL = /url\((["']?)(\/assets\/([0-9a-f]{24})\/((?:assets|uploads|files)\/[^"')?#]+))(["']?)\)/g;
+function versionFileUrls(css) {
+  return css.replace(SITE_FILE_URL, (whole, q1, url, siteId, rel, q2) => {
+    try {
+      const st = fs.statSync(path.join(STORAGE_ROOT, 'sites', siteId, rel));
+      return `url(${q1}${url}?v=${(Math.floor(st.mtimeMs) * 1000 + (st.size % 1000)).toString(36)}${q2})`;
+    } catch {
+      return whole;
+    }
+  });
+}
 
 // Screen-reader-only text, UA heading defaults for re-tagged headings, image aspect ratio.
 const PRELUDE = `
@@ -123,7 +139,7 @@ export async function getSiteCss(site) {
   parts.push(designCss(site.theme?.design));
   parts.push(RUNTIME_FIXES);
 
-  const fullCss = aliasHeadingSelectors(`${imports.join('\n')}\n${parts.join('\n')}`);
+  const fullCss = versionFileUrls(aliasHeadingSelectors(`${imports.join('\n')}\n${parts.join('\n')}`));
   const fullHash = crypto.createHash('sha1').update(fullCss).digest('hex').slice(0, 12);
   const purged = getPurgedCss(site._id, fullHash);
   if (!purged || contentChanged.delete(String(site._id))) {
